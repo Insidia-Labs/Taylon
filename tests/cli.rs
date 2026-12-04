@@ -1,12 +1,25 @@
-use std::process::Command;
+use std::path::PathBuf;
+use std::process::{Command, Output};
 
-fn taylon() -> Command {
+fn fixtures() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/python")
+}
+
+fn taylon(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_taylon"))
+        .args(args)
+        .env("NO_COLOR", "1")
+        .output()
+        .expect("run taylon")
+}
+
+fn path_arg(p: PathBuf) -> String {
+    p.to_str().unwrap().to_string()
 }
 
 #[test]
 fn version_flag_prints_name_and_version() {
-    let out = taylon().arg("--version").output().expect("run taylon");
+    let out = taylon(&["--version"]);
     assert!(out.status.success());
     let stdout = String::from_utf8(out.stdout).unwrap();
     assert_eq!(
@@ -17,6 +30,64 @@ fn version_flag_prints_name_and_version() {
 
 #[test]
 fn help_flag_succeeds() {
-    let out = taylon().arg("--help").output().expect("run taylon");
-    assert!(out.status.success());
+    assert!(taylon(&["--help"]).status.success());
+}
+
+#[test]
+fn clean_scan_exits_0() {
+    let out = taylon(&["scan", &path_arg(fixtures().join("safe"))]);
+    assert_eq!(out.status.code(), Some(0));
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(stdout.contains("0 findings in 1 file scanned"), "{stdout}");
+}
+
+#[test]
+fn findings_exit_1_with_terminal_output() {
+    let out = taylon(&["scan", &path_arg(fixtures().join("vulnerable"))]);
+    assert_eq!(out.status.code(), Some(1));
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        stdout.contains("eval.py:5:12 high [py/no-eval CWE-95]"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("3 findings in 1 file scanned"), "{stdout}");
+}
+
+#[test]
+fn json_output_is_valid_and_complete() {
+    let out = taylon(&["scan", "--format", "json", &path_arg(fixtures())]);
+    assert_eq!(out.status.code(), Some(1));
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
+    assert_eq!(v["tool"], "taylon");
+    assert_eq!(v["files_scanned"], 2);
+    let findings = v["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 3);
+    let first = &findings[0];
+    assert_eq!(first["rule_id"], "py/no-eval");
+    assert_eq!(first["severity"], "high");
+    assert_eq!(first["cwe"], 95);
+    assert_eq!(first["start"]["line"], 5);
+    assert_eq!(first["snippet"], "return eval(expr)");
+    assert!(v["errors"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn missing_path_exits_2() {
+    let out = taylon(&["scan", "/definitely/not/here"]);
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(stderr.contains("path does not exist"), "{stderr}");
+}
+
+#[test]
+fn unparseable_file_is_reported_as_error_exit_2() {
+    let dir = std::env::temp_dir().join(format!("taylon-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // Invalid UTF-8 cannot be read as source.
+    std::fs::write(dir.join("bad.py"), [0xff, 0xfe, 0x00]).unwrap();
+    let out = taylon(&["scan", "--format", "json", &path_arg(dir.clone())]);
+    std::fs::remove_dir_all(&dir).ok();
+    assert_eq!(out.status.code(), Some(2));
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["errors"].as_array().unwrap().len(), 1);
 }
