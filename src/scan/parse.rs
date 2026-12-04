@@ -1,6 +1,6 @@
 //! tree-sitter parsing.
 
-use crate::lang::Language;
+use crate::enums::Language;
 
 pub fn parse(language: Language, source: &str) -> Result<tree_sitter::Tree, String> {
     let mut parser = tree_sitter::Parser::new();

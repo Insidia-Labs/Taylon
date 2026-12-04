@@ -2,7 +2,7 @@ use std::io::{self, Write};
 
 use colored::Colorize;
 
-use crate::finding::Severity;
+use crate::enums::Severity;
 use crate::scan::ScanResult;
 
 pub fn write(out: &mut impl Write, result: &ScanResult) -> io::Result<()> {

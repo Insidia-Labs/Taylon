@@ -4,8 +4,8 @@ mod python;
 
 use std::path::Path;
 
-use crate::finding::{Finding, Position, Severity};
-use crate::lang::Language;
+use crate::enums::{Language, Severity};
+use crate::finding::{Finding, Position};
 
 /// Everything a rule needs to inspect one parsed file.
 pub struct FileContext<'a> {
@@ -53,7 +53,6 @@ pub trait Rule: Send + Sync {
     fn id(&self) -> &'static str;
     fn severity(&self) -> Severity;
     fn cwe(&self) -> Option<u32>;
-    fn description(&self) -> &'static str;
     fn language(&self) -> Language;
     fn check(&self, ctx: &FileContext<'_>) -> Vec<Finding>;
 }

@@ -1,6 +1,7 @@
 //! Taylon: a lean static security scanner.
 
 pub mod cli;
+pub mod enums;
 pub mod finding;
 pub mod lang;
 pub mod report;

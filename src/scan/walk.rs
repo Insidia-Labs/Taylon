@@ -4,12 +4,11 @@ use std::path::{Path, PathBuf};
 
 use ignore::WalkBuilder;
 
-use crate::lang::Language;
+use crate::enums::Language;
 
 /// Files larger than this are skipped (likely generated or minified).
 pub const DEFAULT_MAX_FILE_BYTES: u64 = 1024 * 1024;
 
-#[derive(Debug, Clone)]
 pub struct SourceFile {
     pub path: PathBuf,
     pub language: Language,

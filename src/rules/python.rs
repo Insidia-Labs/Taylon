@@ -1,8 +1,8 @@
 //! Python rules.
 
 use super::{FileContext, Rule, walk};
-use crate::finding::{Finding, Severity};
-use crate::lang::Language;
+use crate::enums::{Language, Severity};
+use crate::finding::Finding;
 
 pub(super) fn rules() -> Vec<Box<dyn Rule>> {
     vec![Box::new(NoEval)]
@@ -20,9 +20,6 @@ impl Rule for NoEval {
     }
     fn cwe(&self) -> Option<u32> {
         Some(95)
-    }
-    fn description(&self) -> &'static str {
-        "eval() executes arbitrary code; use ast.literal_eval or a parser instead"
     }
     fn language(&self) -> Language {
         Language::Python

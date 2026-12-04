@@ -2,13 +2,7 @@
 
 use std::path::Path;
 
-use serde::Serialize;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Language {
-    Python,
-}
+pub use crate::enums::Language;
 
 impl Language {
     /// Detect a language from a file extension.

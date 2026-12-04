@@ -9,13 +9,13 @@ use super::{parse::parse, walk};
 use crate::finding::Finding;
 use crate::rules::{FileContext, Rule};
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Serialize)]
 pub struct ScanError {
     pub path: PathBuf,
     pub message: String,
 }
 
-#[derive(Debug, Default, Serialize)]
+#[derive(Default, Serialize)]
 pub struct ScanResult {
     pub files_scanned: usize,
     pub findings: Vec<Finding>,

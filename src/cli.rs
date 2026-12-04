@@ -3,27 +3,28 @@
 use std::io::{self, Write};
 use std::path::PathBuf;
 
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use clap::{Args, Parser, Subcommand};
 
+use crate::enums::Format;
 use crate::exit;
 use crate::report;
 use crate::rules;
 use crate::scan::{self, DEFAULT_MAX_FILE_BYTES};
 
-#[derive(Parser, Debug)]
+#[derive(Parser)]
 #[command(name = "taylon", version, about)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
 }
 
-#[derive(Subcommand, Debug)]
+#[derive(Subcommand)]
 enum Command {
     /// Scan a file or directory (the default command).
     Scan(ScanArgs),
 }
 
-#[derive(Args, Debug, Default)]
+#[derive(Args)]
 struct ScanArgs {
     /// File or directory to scan.
     #[arg(default_value = ".")]
@@ -38,13 +39,6 @@ struct ScanArgs {
     max_file_size: u64,
 }
 
-#[derive(Clone, Copy, Debug, Default, ValueEnum)]
-enum Format {
-    #[default]
-    Terminal,
-    Json,
-}
-
 /// Parse arguments, run, and return the process exit code.
 pub fn run() -> u8 {
     let cli = Cli::parse();
@@ -52,8 +46,8 @@ pub fn run() -> u8 {
         Some(Command::Scan(args)) => args,
         None => ScanArgs {
             path: PathBuf::from("."),
+            format: Format::Terminal,
             max_file_size: DEFAULT_MAX_FILE_BYTES,
-            ..Default::default()
         },
     };
     run_scan(&args)
