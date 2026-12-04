@@ -1,0 +1,30 @@
+[package]
+name = "taylon"
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.85"
+description = "A lean static security scanner: AST rules, taint tracking and secrets, with CI-friendly output."
+license = "AGPL-3.0-only"
+readme = "README.md"
+publish = false
+
+[[bin]]
+name = "taylon"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+colored = "3.1.1"
+ignore = "0.4.30"
+rayon = "1.12.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+tree-sitter = "0.26.13"
+tree-sitter-python = "0.25.0"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+[dev-dependencies]
+serde_json = "1.0.154"
