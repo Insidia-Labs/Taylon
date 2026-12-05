@@ -22,6 +22,9 @@ pub struct FileContext<'a> {
     pub language: Language,
     pub source: &'a str,
     pub tree: &'a Tree,
+    /// Test code (see `scan::is_test_path`). Rules about credentials and
+    /// randomness skip it: test values are fake by design.
+    pub is_test: bool,
     /// Calls are extracted once per file and shared by every rule.
     calls: OnceCell<Vec<Call<'a>>>,
 }
@@ -33,8 +36,14 @@ impl<'a> FileContext<'a> {
             language,
             source,
             tree,
+            is_test: false,
             calls: OnceCell::new(),
         }
+    }
+
+    /// Mark the file as test code.
+    pub fn with_test(self, is_test: bool) -> Self {
+        FileContext { is_test, ..self }
     }
 
     /// Text of a node, or "" if the byte range is not valid UTF-8.

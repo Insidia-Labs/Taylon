@@ -11,3 +11,8 @@ password_env = "DB_PASSWORD"
 
 def connect(password=None):
     return password or os.getenv("DB_PASSWORD")
+
+
+LOCAL_API_KEY = "not-needed"
+TOOL_NAMES = {"grant_expert_credential": "grant_credential"}
+test_password = "fake-password-123"

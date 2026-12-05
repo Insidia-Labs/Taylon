@@ -61,6 +61,9 @@ impl Rule for InsecureRandom {
     }
 
     fn check(&self, ctx: &FileContext<'_>) -> Vec<Finding> {
+        if ctx.is_test {
+            return Vec::new();
+        }
         matching_calls(ctx, self.sinks)
             .filter_map(|call| {
                 let name = self.bound_name(ctx, call.node)?;

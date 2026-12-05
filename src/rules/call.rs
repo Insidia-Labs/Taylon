@@ -7,7 +7,7 @@ use tree_sitter::Node;
 use super::{FileContext, Rule};
 use crate::enums::{Language, Severity};
 use crate::finding::Finding;
-use crate::lang::syntax::{Call, StrExpr};
+use crate::lang::syntax::{Call, StrExpr, code_text};
 
 /// A condition on a call's arguments. Positional indexes start at 0.
 pub enum Cond {
@@ -27,14 +27,15 @@ pub enum Cond {
     ArgText(usize, &'static str),
     /// A named argument has exactly this source text, e.g. `shell` = `True`.
     Kwarg(&'static str, &'static str),
-    /// Some argument's source text (spaces removed) contains one of these.
-    /// Callback arguments are skipped: a closure that reads request data
-    /// does not pass it to the sink.
+    /// Some argument's code (spaces and string contents removed) contains
+    /// one of these. Callback arguments are skipped: a closure that reads
+    /// request data does not pass it to the sink.
     Mentions(&'static [&'static str]),
-    /// No argument's source text (spaces removed) contains any of these.
+    /// The negation of `Mentions`.
     NotMentions(&'static [&'static str]),
-    /// Like `Mentions`, but callback arguments are searched too:
-    /// `csrf(c -> c.disable())`.
+    /// Some argument's raw text (spaces removed), callbacks and string
+    /// contents included, contains one of these: `csrf(c -> c.disable())`,
+    /// `options={"verify_signature": False}`.
     Contains(&'static [&'static str]),
     /// The enclosing class (or the whole file, outside any class) contains
     /// none of these texts. Used for "created but never hardened".
@@ -188,9 +189,9 @@ impl Cond {
                 .kwargs
                 .iter()
                 .any(|(k, v)| k == name && ctx.text(*v) == *value),
-            Cond::Mentions(needles) => mentions(call, ctx, needles, false),
-            Cond::NotMentions(needles) => !mentions(call, ctx, needles, false),
-            Cond::Contains(needles) => mentions(call, ctx, needles, true),
+            Cond::Mentions(needles) => search(call, ctx, needles, Search::Code),
+            Cond::NotMentions(needles) => !search(call, ctx, needles, Search::Code),
+            Cond::Contains(needles) => search(call, ctx, needles, Search::Raw),
             Cond::ScopeLacks(needles) => {
                 let scope = enclosing_class(call.node).unwrap_or(ctx.tree.root_node());
                 let text = ctx.text(scope);
@@ -228,25 +229,30 @@ fn enclosing_class(node: Node<'_>) -> Option<Node<'_>> {
     None
 }
 
-fn mentions(
-    call: &Call<'_>,
-    ctx: &FileContext<'_>,
-    needles: &[&str],
-    include_callbacks: bool,
-) -> bool {
-    let compact = |s: &str| s.split_whitespace().collect::<String>();
-    let haystacks = call
+#[derive(Clone, Copy, PartialEq)]
+enum Search {
+    /// Code only: skip callbacks and the contents of string literals.
+    Code,
+    /// Everything the argument's source text contains.
+    Raw,
+}
+
+fn search(call: &Call<'_>, ctx: &FileContext<'_>, needles: &[&str], mode: Search) -> bool {
+    let render = |n: Node<'_>| match mode {
+        Search::Code => code_text(n, ctx.source),
+        Search::Raw => ctx.text(n).split_whitespace().collect(),
+    };
+    let positional = call
         .args
         .iter()
-        .filter(|n| include_callbacks || !FUNCTION_KINDS.contains(&n.kind()))
-        .map(|n| compact(ctx.text(*n)))
-        .chain(
-            call.kwargs
-                .iter()
-                .map(|(k, v)| format!("{k}={}", compact(ctx.text(*v)))),
-        );
-    haystacks
-        .into_iter()
+        .filter(|n| mode == Search::Raw || !FUNCTION_KINDS.contains(&n.kind()))
+        .map(|n| render(*n));
+    let named = call
+        .kwargs
+        .iter()
+        .map(|(k, v)| format!("{k}={}", render(*v)));
+    positional
+        .chain(named)
         .any(|h| needles.iter().any(|n| h.contains(n)))
 }
 

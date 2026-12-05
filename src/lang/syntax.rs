@@ -131,6 +131,30 @@ pub fn operator<'s>(node: Node<'_>, source: &'s str) -> &'s str {
         .unwrap_or("")
 }
 
+/// Leaf kinds that hold the characters inside a string literal.
+const STRING_CONTENT_LEAVES: &[&str] = &[
+    "string_content",
+    "string_fragment",
+    "multiline_string_fragment",
+    "escape_sequence",
+];
+
+/// The code of `node` with whitespace, comments and the contents of string
+/// literals removed. Interpolated expressions are kept, so `f"{req.x}"`
+/// still reads as code that mentions `req.x`, while `"req.x"` does not.
+pub fn code_text(node: Node<'_>, source: &str) -> String {
+    let mut out = String::new();
+    walk(node, |n| {
+        if n.child_count() == 0
+            && !STRING_CONTENT_LEAVES.contains(&n.kind())
+            && !n.kind().contains("comment")
+        {
+            out.push_str(text(n, source));
+        }
+    });
+    out
+}
+
 /// Depth-first walk over every node below and including `root`.
 pub fn walk<'t>(root: Node<'t>, mut visit: impl FnMut(Node<'t>)) {
     let mut cursor = root.walk();

@@ -58,7 +58,7 @@ impl Rule for HardcodedSecret {
             let Some((name, value)) = self.binding(ctx, node) else {
                 return;
             };
-            if !is_secret_name(&name) || !looks_like_secret(&value) {
+            if ctx.is_test || !is_secret_name(&name) || !looks_like_secret(&value) {
                 return;
             }
             let finding = ctx.finding(
@@ -109,7 +109,23 @@ const SECRET_WORDS: &[&str] = &[
 /// Names that hold metadata about a secret rather than the secret.
 const NOT_SECRET_SUFFIXES: &[&str] = &[
     "url", "uri", "path", "file", "dir", "name", "field", "header", "label", "prefix", "type",
-    "id", "env", "length", "len", "pattern", "regex",
+    "id", "env", "length", "len", "pattern", "regex", "model", "provider", "mode", "scope",
+];
+
+/// Words that mark a value as a stand-in, not a real credential.
+const PLACEHOLDER_WORDS: &[&str] = &[
+    "example",
+    "placeholder",
+    "your",
+    "xxxx",
+    "****",
+    "dummy",
+    "test",
+    "fake",
+    "mock",
+    "sample",
+    "redacted",
+    "changeit",
 ];
 
 fn is_secret_name(name: &str) -> bool {
@@ -125,21 +141,30 @@ fn is_secret_name(name: &str) -> bool {
 /// Placeholders, labels and env-var names are not credentials.
 fn looks_like_secret(value: &str) -> bool {
     let lower = value.to_ascii_lowercase();
-    let is_env_name = value
-        .chars()
-        .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
     let placeholder = ["<", "${", "{{", "%("].iter().any(|p| value.starts_with(p))
-        || ["example", "placeholder", "your", "xxxx", "****", "dummy"]
-            .iter()
-            .any(|w| lower.contains(w));
+        || PLACEHOLDER_WORDS.iter().any(|w| lower.contains(w));
     // A value that names a credential ("password") is a label, not a secret.
     let is_label = SECRET_WORDS.iter().any(|w| lower.contains(w));
     value.len() >= 6
         && !value.contains(char::is_whitespace)
         && !value.contains("://")
-        && !is_env_name
+        && mixes_character_classes(value)
         && !placeholder
         && !is_label
+}
+
+/// Real credentials mix at least two of: lowercase, uppercase, digits,
+/// symbols. Words joined by `-`, `_` or `.` (`same-origin`, `not-needed`,
+/// `API_KEY`) do not count: those separators are not symbols here.
+fn mixes_character_classes(value: &str) -> bool {
+    let has = |test: fn(char) -> bool| value.chars().any(test);
+    let classes = [
+        has(|c| c.is_ascii_lowercase()),
+        has(|c| c.is_ascii_uppercase()),
+        has(|c| c.is_ascii_digit()),
+        has(|c| !c.is_ascii_alphanumeric() && !matches!(c, '-' | '_' | '.')),
+    ];
+    classes.iter().filter(|c| **c).count() >= 2
 }
 
 #[cfg(test)]
@@ -181,6 +206,9 @@ mod tests {
             "your-key-here",
             "password",
             "https://x",
+            "not-needed",
+            "same-origin",
+            "sk-test-key123",
         ] {
             assert!(!looks_like_secret(value), "{value}");
         }

@@ -284,7 +284,12 @@ static NODE_RULES: &[NodeRule] = &[
                     "response.send",
                     "response.write",
                 ],
-                when: &[Mentions(REQUEST_DATA), NotMentions(SANITIZERS)],
+                when: &[
+                    Mentions(REQUEST_DATA),
+                    NotMentions(SANITIZERS),
+                    // JSON responses are not parsed as HTML.
+                    NotMentions(&["JSON.stringify"]),
+                ],
             },
         ],
         nodes: html_sink,

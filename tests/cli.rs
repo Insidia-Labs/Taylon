@@ -96,3 +96,25 @@ fn unparseable_file_is_reported_as_error_exit_2() {
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(v["errors"].as_array().unwrap().len(), 1);
 }
+
+#[test]
+fn credentials_in_test_files_are_not_reported() {
+    let dir = std::env::temp_dir().join(format!("taylon-secrets-{}", std::process::id()));
+    let secret = "DB_PASSWORD = \"s3cr3t-Pa55word\"\n";
+    std::fs::create_dir_all(dir.join("tests")).unwrap();
+    std::fs::create_dir_all(dir.join("app")).unwrap();
+    std::fs::write(dir.join("tests/conftest.py"), secret).unwrap();
+    std::fs::write(dir.join("app/test_settings.py"), secret).unwrap();
+    std::fs::write(dir.join("app/settings.py"), secret).unwrap();
+    let out = taylon(&["scan", "--format", "json", &path_arg(dir.clone())]);
+    std::fs::remove_dir_all(&dir).ok();
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let paths: Vec<&str> = v["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(paths.len(), 1, "{paths:?}");
+    assert!(paths[0].ends_with("app/settings.py"), "{paths:?}");
+}

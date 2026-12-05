@@ -352,7 +352,7 @@ static CALL_RULES: &[CallRule] = &[
         message: "JWT decoded without verifying its signature; anyone can forge the claims",
         sinks: &[Sink {
             callees: &["jwt.decode"],
-            when: &[Mentions(&[
+            when: &[Contains(&[
                 "verify=False",
                 "\"verify_signature\":False",
                 "'verify_signature':False",

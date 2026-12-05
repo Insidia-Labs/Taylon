@@ -39,7 +39,8 @@ pub fn scan(root: &Path, rules: &[&dyn Rule], max_bytes: u64) -> Result<ScanResu
             };
             let source = std::fs::read_to_string(&file.path).map_err(|e| err(e.to_string()))?;
             let tree = parse(file.language, &source).map_err(err)?;
-            let ctx = FileContext::new(&file.path, file.language, &source, &tree);
+            let ctx =
+                FileContext::new(&file.path, file.language, &source, &tree).with_test(file.is_test);
             let family = file.language.family();
             Ok(rules
                 .iter()
