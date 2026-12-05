@@ -8,7 +8,7 @@ Dec 4, 2026 · @Rushi
 
 foxguard is a Rust security scanner (SAST + secrets + dependency checks) built on tree-sitter. The snapshot studied (v0.14.3, commit `2668a13`, 29 Nov 2026) has about 127,000 lines of Rust in `src/`, 16,500 lines of tests and 35 MB of vendored grammar code. Most of that is not the scanner: it is a hosted GitHub App, a full terminal UI, a Semgrep compatibility layer, CodeQL/Coccinelle bridges, post-quantum compliance reporting, a website, a VS Code extension and packaging for npm/PyPI.
 
-The proposal: rebuild Taylon as a single Rust crate that does one job well: scan a repo, run AST rules plus one shared taint engine, find secrets, and output terminal/JSON/SARIF with baseline and diff support for CI. Start with Python and JavaScript/TypeScript, add Go and Java next. My rough estimate (a guess, not measured) is that a solid v0.1 lands around 8,000 to 12,000 lines, under a tenth of foxguard.
+The proposal: rebuild Taylon as a single Rust crate that does one job well: scan a repo, run AST rules plus one shared taint engine, find secrets, and output terminal/JSON/SARIF with baseline and diff support for CI. Start with Python, JavaScript/TypeScript and Java, add Go next. My rough estimate (a guess, not measured) is that a solid v0.1 lands around 8,000 to 12,000 lines, under a tenth of foxguard.
 
 ## License check
 
@@ -88,7 +88,8 @@ Taylon/
       mod.rs              Rule trait + registry
       python.rs
       javascript.rs       (JS + TS)
-      go.rs, java.rs      (phase 2)
+      java.rs
+      go.rs               (phase 2)
     taint/
       engine.rs           one shared engine
       spec.rs             Source/Sink/Sanitizer types
@@ -105,16 +106,16 @@ Taylon/
   .github/workflows/ci.yml  fmt, clippy, test
 ```
 
-Dependencies kept small: `clap`, `tree-sitter` + 4 grammar crates, `ignore`, `rayon`, `regex`, `serde`/`serde_json`/`serde_yaml_ng`, `sha2` (fingerprints), `colored`. Dev: `insta` for snapshot tests. Compare foxguard's ~60 direct dependencies.
+Dependencies kept small: `clap`, `tree-sitter` + grammar crates (Python, JS, TS, Java, later Go), `ignore`, `rayon`, `regex`, `serde`/`serde_json`/`serde_yaml_ng`, `sha2` (fingerprints), `colored`. Dev: `insta` for snapshot tests. Compare foxguard's ~60 direct dependencies.
 
 ## Milestones
 
 - **M0: Scaffold (half a day).** Cargo project, CI (fmt, clippy, test), notices file, README with scope. Done when `taylon --version` runs in CI.
 - **M1: Walking skeleton (1 to 2 days).** `taylon scan <path>` walks files, parses Python, runs one rule (`py/no-eval`), prints terminal and JSON output, and returns the right exit code. One fixture test. Done when the full pipeline works end to end for one rule.
-- **M2: Python + JS/TS rule pack (about 1 week).** Roughly 15 to 20 high-signal AST rules per language: eval/exec, command injection, SQL string building, path traversal, insecure deserialization, weak hashes/ciphers, hardcoded secrets, disabled TLS verification, SSRF, XSS sinks (JS). Every rule gets a vulnerable and a safe fixture.
+- **M2: Python + JS/TS + Java rule pack (about 1.5 weeks).** Roughly 15 to 20 high-signal AST rules per language: eval/exec, command injection, SQL string building, path traversal, insecure deserialization, weak hashes/ciphers, hardcoded secrets, disabled TLS verification, SSRF, XSS sinks (JS). Java adds `Runtime.exec`/`ProcessBuilder`, JDBC `Statement` with concatenated SQL, `ObjectInputStream.readObject`, XXE-prone XML parser factories, `MessageDigest` MD5/SHA-1, `Cipher` DES/ECB, trust-all `TrustManager`/`HostnameVerifier`, `java.util.Random` for tokens, and Spring/servlet response writes. Every rule gets a vulnerable and a safe fixture.
 - **M3: Taint engine v1 (about 1 week).** Shared intra-procedural engine with spec tables for Python and JS. Converts the injection rules from pattern-only to source-to-sink, which is where most false positives drop.
 - **M4: CI-ready (3 to 5 days).** SARIF output, `.taylon.yml`, inline suppressions, baseline file, `taylon diff <branch>`, `taylon secrets`. Done when Taylon can gate a PR in GitHub Actions with SARIF upload. This is the v0.1 release.
-- **M5: Go + Java (about 1 week each).** Rules + taint specs only; the engine should not need per-language code beyond small hooks.
+- **M5: Go + Java taint (about 1 week).** Go rules + taint specs, and a Java taint spec on top of the M2 Java rules. The engine should not need per-language code beyond small hooks.
 - **M6: Optional, on demand.** Dependency scanning via OSV (lockfiles: `package-lock.json`, `pnpm-lock.yaml`, `requirements.txt`, `poetry.lock`, `Pipfile.lock`, `Cargo.lock`), cross-file taint, autofix, a thin GitHub Action, pre-commit hook, MCP server.
 
 Durations are rough guesses for one developer working with Claude, not measured.
@@ -123,7 +124,7 @@ Durations are rough guesses for one developer working with Claude, not measured.
 
 1. **Port vs clean rewrite.** Recommended: selective port. Write Taylon's structure fresh, and adapt foxguard's rule logic and taint ideas where useful, with the notice kept. A pure clean-room rewrite is slower and gains little, since the licence allows reuse.
 2. **Language: stay in Rust.** Recommended, since it matches foxguard (easy to port from) and tree-sitter's native API.
-3. **v0.1 language set.** Recommended: Python + JS/TS, then Go and Java.
+3. **v0.1 language set.** Decided: Python + JS/TS + Java rules in v0.1, then Go.
 4. **Name.** Binary `taylon`, config `.taylon.yml`, rule ids like `py/no-eval`. No foxguard branding.
 
 ## First steps once approved
