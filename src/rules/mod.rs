@@ -1,6 +1,7 @@
 //! Rule trait and registry.
 
 pub mod call;
+mod hardcoded;
 mod python;
 
 use std::cell::OnceCell;

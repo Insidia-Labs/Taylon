@@ -39,7 +39,12 @@ fn fixture_files(kind: &str) -> Vec<PathBuf> {
 fn scan_hits(path: &Path) -> Hits {
     let rules = registry();
     let result = scan(path, &rules, DEFAULT_MAX_FILE_BYTES).expect("scan");
-    assert!(result.errors.is_empty(), "{}: {:?}", path.display(), result.errors);
+    assert!(
+        result.errors.is_empty(),
+        "{}: {:?}",
+        path.display(),
+        result.errors
+    );
     assert_eq!(result.files_scanned, 1, "{} not scanned", path.display());
     result
         .findings

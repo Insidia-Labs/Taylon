@@ -33,8 +33,8 @@ pub enum Cond {
 /// Callees plus the conditions (all must hold) that make a call a finding.
 ///
 /// Callee patterns: `subprocess.run` matches exactly (after aliases are
-/// resolved), `*.execute` matches any receiver, `*` matches every call.
-/// Constructors are written `new Name`.
+/// resolved), `*.execute` matches any receiver, `requests.*` matches any
+/// member, `*` matches every call. Constructors are written `new Name`.
 pub struct Sink {
     pub callees: &'static [&'static str],
     pub when: &'static [Cond],
@@ -88,11 +88,24 @@ impl Sink {
 }
 
 fn callee_matches(pattern: &str, callee: &str) -> bool {
-    match pattern.strip_prefix('*') {
-        Some("") => true,
-        Some(suffix) => callee.len() > suffix.len() && callee.ends_with(suffix),
-        None => callee == pattern,
+    if pattern == "*" {
+        return true;
     }
+    if let Some(suffix) = pattern.strip_prefix('*') {
+        return callee.len() > suffix.len() && callee.ends_with(suffix);
+    }
+    if let Some(prefix) = pattern.strip_suffix('*') {
+        return callee.len() > prefix.len() && callee.starts_with(prefix);
+    }
+    callee == pattern
+}
+
+/// MD5, SHA-1 and older digests, by algorithm name (any case).
+pub fn weak_hash_name(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "md2" | "md4" | "md5" | "sha" | "sha1" | "sha-1"
+    )
 }
 
 impl Cond {
@@ -155,6 +168,9 @@ mod tests {
         assert!(!callee_matches("*.execute", ".execute"));
         assert!(!callee_matches("*.execute", "execute"));
         assert!(callee_matches("*", "anything"));
+        assert!(callee_matches("requests.*", "requests.get"));
+        assert!(!callee_matches("requests.*", "requests."));
+        assert!(!callee_matches("requests.*", "grequests.get"));
     }
 
     #[test]
