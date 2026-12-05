@@ -1,7 +1,7 @@
 //! Languages Taylon can parse, and their syntax adapters.
 
 mod java;
-mod javascript;
+pub(crate) mod javascript;
 mod python;
 pub mod syntax;
 

@@ -1,5 +1,8 @@
 //! Rules written as data: "a call to one of these callees, when these
-//! conditions on its arguments hold".
+//! conditions on its arguments hold", optionally plus a check on other
+//! nodes (assignments, object properties, decorators...).
+
+use tree_sitter::Node;
 
 use super::{FileContext, Rule};
 use crate::enums::{Language, Severity};
@@ -18,13 +21,13 @@ pub enum Cond {
     /// Argument `i` is a URL whose host comes from a runtime value:
     /// `f"https://{host}/x"`, `"http://" + host`.
     ArgHostDynamic(usize),
-    /// Argument `i` is any string, literal or built (code passed as text).
-    ArgIsString(usize),
     /// Argument `i` is a string literal whose content satisfies the test.
     ArgStr(usize, fn(&str) -> bool),
     /// A named argument has exactly this source text, e.g. `shell` = `True`.
     Kwarg(&'static str, &'static str),
     /// Some argument's source text (spaces removed) contains one of these.
+    /// Callback arguments are skipped: a closure that reads request data
+    /// does not pass it to the sink.
     Mentions(&'static [&'static str]),
     /// No argument's source text (spaces removed) contains any of these.
     NotMentions(&'static [&'static str]),
@@ -69,6 +72,43 @@ impl Rule for CallRule {
     }
 }
 
+/// A `CallRule` that also flags nodes for which `nodes` returns true.
+pub struct NodeRule {
+    pub id: &'static str,
+    pub language: Language,
+    pub severity: Severity,
+    pub cwe: u32,
+    pub message: &'static str,
+    pub sinks: &'static [Sink],
+    pub nodes: fn(&FileContext<'_>, Node<'_>) -> bool,
+}
+
+impl Rule for NodeRule {
+    fn id(&self) -> &'static str {
+        self.id
+    }
+    fn severity(&self) -> Severity {
+        self.severity
+    }
+    fn cwe(&self) -> Option<u32> {
+        Some(self.cwe)
+    }
+    fn language(&self) -> Language {
+        self.language
+    }
+    fn check(&self, ctx: &FileContext<'_>) -> Vec<Finding> {
+        let mut out: Vec<Finding> = matching_calls(ctx, self.sinks)
+            .map(|call| ctx.finding(self, call.node, self.message))
+            .collect();
+        ctx.walk(|node| {
+            if (self.nodes)(ctx, node) {
+                out.push(ctx.finding(self, node, self.message));
+            }
+        });
+        out
+    }
+}
+
 /// Calls in the file that match any of `sinks`. Shared with hand-written
 /// rules that combine call sinks with other checks.
 pub fn matching_calls<'c, 'a>(
@@ -100,6 +140,18 @@ fn callee_matches(pattern: &str, callee: &str) -> bool {
     callee == pattern
 }
 
+/// DES/3DES, RC2/RC4, Blowfish and ECB mode, by cipher name (any case).
+/// A bare `AES` is ECB in Java's default provider.
+pub fn weak_cipher_name(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    n == "aes"
+        || n == "bf"
+        || n.starts_with("bf-")
+        || ["des", "rc2", "rc4", "ecb", "blowfish", "arcfour"]
+            .iter()
+            .any(|w| n.contains(w))
+}
+
 /// MD5, SHA-1 and older digests, by algorithm name (any case).
 pub fn weak_hash_name(name: &str) -> bool {
     matches!(
@@ -119,9 +171,6 @@ impl Cond {
                 Some(StrExpr::Built { prefix }) => host_is_dynamic(&prefix),
                 _ => false,
             },
-            Cond::ArgIsString(i) => {
-                matches!(arg(*i), Some(StrExpr::Literal(_) | StrExpr::Built { .. }))
-            }
             Cond::ArgStr(i, test) => match arg(*i) {
                 Some(StrExpr::Literal(s)) => test(&s),
                 _ => false,
@@ -144,13 +193,27 @@ fn host_is_dynamic(prefix: &str) -> bool {
         .is_some_and(|i| prefix[i + 3..].is_empty())
 }
 
+/// Function literals across the supported grammars.
+const FUNCTION_KINDS: &[&str] = &[
+    "arrow_function",
+    "function_expression",
+    "function",
+    "lambda",
+    "lambda_expression",
+];
+
 fn mentions(call: &Call<'_>, ctx: &FileContext<'_>, needles: &[&str]) -> bool {
     let compact = |s: &str| s.split_whitespace().collect::<String>();
-    let haystacks = call.args.iter().map(|n| compact(ctx.text(*n))).chain(
-        call.kwargs
-            .iter()
-            .map(|(k, v)| format!("{k}={}", compact(ctx.text(*v)))),
-    );
+    let haystacks = call
+        .args
+        .iter()
+        .filter(|n| !FUNCTION_KINDS.contains(&n.kind()))
+        .map(|n| compact(ctx.text(*n)))
+        .chain(
+            call.kwargs
+                .iter()
+                .map(|(k, v)| format!("{k}={}", compact(ctx.text(*v)))),
+        );
     haystacks
         .into_iter()
         .any(|h| needles.iter().any(|n| h.contains(n)))

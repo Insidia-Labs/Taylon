@@ -19,6 +19,14 @@ pub const PYTHON: &[Binding] = &[
     ("typed_default_parameter", "name", "value"),
 ];
 
+pub const JAVASCRIPT: &[Binding] = &[
+    ("variable_declarator", "name", "value"),
+    ("assignment_expression", "left", "right"),
+    ("pair", "key", "value"),
+    ("field_definition", "property", "value"),
+    ("public_field_definition", "name", "value"),
+];
+
 pub struct HardcodedSecret {
     pub id: &'static str,
     pub language: Language,
@@ -157,7 +165,7 @@ mod tests {
 
     #[test]
     fn secret_values() {
-        for value in ["hunter22!", "sk_live_51HxQ2aLkd8", "a8f5f167f44f4964"] {
+        for value in ["hunter22!", "k8Jd93LmQp2Zx7v", "a8f5f167f44f4964"] {
             assert!(looks_like_secret(value), "{value}");
         }
         for value in [

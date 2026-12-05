@@ -2,7 +2,9 @@
 
 pub mod call;
 mod hardcoded;
+mod javascript;
 mod python;
+mod random;
 
 use std::cell::OnceCell;
 use std::path::Path;
@@ -93,5 +95,7 @@ pub trait Rule: Send + Sync {
 
 /// All built-in rules.
 pub fn registry() -> Vec<&'static dyn Rule> {
-    python::rules()
+    let mut rules = python::rules();
+    rules.extend(javascript::rules());
+    rules
 }

@@ -1,12 +1,12 @@
 import psycopg2
 
 DB_PASSWORD = "s3cr3t-Pa55word"  # expect: py/hardcoded-secret
-STRIPE_API_KEY = "sk_live_51HxQ2aLkd8"  # expect: py/hardcoded-secret
+STRIPE_API_KEY = "k8Jd93LmQp2Zx7v"  # expect: py/hardcoded-secret
 
 
 class Client:
     def __init__(self):
-        self.auth_token = "ghp_9f8e7d6c5b4a3"  # expect: py/hardcoded-secret
+        self.auth_token = "tk_7f6e5d4c3b2a"  # expect: py/hardcoded-secret
 
 
 def connect():

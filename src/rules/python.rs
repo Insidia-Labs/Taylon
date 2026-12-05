@@ -1,16 +1,21 @@
 //! Python rules.
 
-use super::call::{CallRule, Cond::*, Sink, weak_hash_name};
+use tree_sitter::Node;
+
+use super::call::{CallRule, Cond::*, NodeRule, Sink, weak_hash_name};
 use super::hardcoded::{self, HardcodedSecret};
+use super::random::{self, InsecureRandom};
 use super::{FileContext, Rule};
 use crate::enums::{Language, Severity};
-use crate::finding::Finding;
 use crate::lang::syntax::named_children;
 
 pub(super) fn rules() -> Vec<&'static dyn Rule> {
     let mut rules: Vec<&'static dyn Rule> = CALL_RULES.iter().map(|r| r as &dyn Rule).collect();
-    rules.push(&HARDCODED_SECRET);
-    rules.push(&CsrfExempt);
+    rules.extend([
+        &HARDCODED_SECRET as &dyn Rule,
+        &INSECURE_RANDOM,
+        &CSRF_EXEMPT,
+    ]);
     rules
 }
 
@@ -20,6 +25,24 @@ static HARDCODED_SECRET: HardcodedSecret = HardcodedSecret {
     id: "py/hardcoded-secret",
     language: PY,
     bindings: hardcoded::PYTHON,
+};
+
+static INSECURE_RANDOM: InsecureRandom = InsecureRandom {
+    id: "py/insecure-random",
+    language: PY,
+    sinks: &[Sink {
+        callees: &[
+            "random.random",
+            "random.randint",
+            "random.randrange",
+            "random.choice",
+            "random.choices",
+            "random.getrandbits",
+            "random.randbytes",
+        ],
+        when: &[],
+    }],
+    namers: random::PYTHON,
 };
 
 /// HTTP client calls that accept `verify=`.
@@ -338,42 +361,25 @@ static CALL_RULES: &[CallRule] = &[
     },
 ];
 
+static CSRF_EXEMPT: NodeRule = NodeRule {
+    id: "py/csrf-exempt",
+    language: PY,
+    severity: Severity::Medium,
+    cwe: 352,
+    message: "CSRF protection disabled for this view; state-changing requests can be forged",
+    sinks: &[],
+    nodes: csrf_exempt_decorator,
+};
+
 /// `@csrf_exempt` (Django) and `@csrf.exempt` (Flask-WTF).
-struct CsrfExempt;
-
-impl Rule for CsrfExempt {
-    fn id(&self) -> &'static str {
-        "py/csrf-exempt"
+fn csrf_exempt_decorator(ctx: &FileContext<'_>, node: Node<'_>) -> bool {
+    if node.kind() != "decorator" {
+        return false;
     }
-    fn severity(&self) -> Severity {
-        Severity::Medium
-    }
-    fn cwe(&self) -> Option<u32> {
-        Some(352)
-    }
-    fn language(&self) -> Language {
-        PY
-    }
-
-    fn check(&self, ctx: &FileContext<'_>) -> Vec<Finding> {
-        let mut out = Vec::new();
-        ctx.walk(|node| {
-            if node.kind() != "decorator" {
-                return;
-            }
-            // The decorator's expression; a trailing comment is a sibling.
-            let Some(expr) = named_children(node).into_iter().next() else {
-                return;
-            };
-            let name = ctx.text(expr).split('(').next().unwrap_or("").trim();
-            if name.rsplit('.').next() == Some("csrf_exempt") || name.ends_with("csrf.exempt") {
-                out.push(ctx.finding(
-                    self,
-                    node,
-                    "CSRF protection disabled for this view; state-changing requests can be forged",
-                ));
-            }
-        });
-        out
-    }
+    // The decorator's expression; a trailing comment is a sibling.
+    let Some(expr) = named_children(node).into_iter().next() else {
+        return false;
+    };
+    let name = ctx.text(expr).split('(').next().unwrap_or("").trim();
+    name.rsplit('.').next() == Some("csrf_exempt") || name.ends_with("csrf.exempt")
 }
