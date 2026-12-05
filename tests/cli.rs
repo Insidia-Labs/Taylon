@@ -35,7 +35,7 @@ fn help_flag_succeeds() {
 
 #[test]
 fn clean_scan_exits_0() {
-    let out = taylon(&["scan", &path_arg(fixtures().join("safe"))]);
+    let out = taylon(&["scan", &path_arg(fixtures().join("safe/no-eval.py"))]);
     assert_eq!(out.status.code(), Some(0));
     let stdout = String::from_utf8(out.stdout).unwrap();
     assert!(stdout.contains("0 findings in 1 file scanned"), "{stdout}");
@@ -43,11 +43,11 @@ fn clean_scan_exits_0() {
 
 #[test]
 fn findings_exit_1_with_terminal_output() {
-    let out = taylon(&["scan", &path_arg(fixtures().join("vulnerable"))]);
+    let out = taylon(&["scan", &path_arg(fixtures().join("vulnerable/no-eval.py"))]);
     assert_eq!(out.status.code(), Some(1));
     let stdout = String::from_utf8(out.stdout).unwrap();
     assert!(
-        stdout.contains("eval.py:5:12 high [py/no-eval CWE-95]"),
+        stdout.contains("no-eval.py:5:12 high [py/no-eval CWE-95]"),
         "{stdout}"
     );
     assert!(stdout.contains("3 findings in 1 file scanned"), "{stdout}");
@@ -55,11 +55,16 @@ fn findings_exit_1_with_terminal_output() {
 
 #[test]
 fn json_output_is_valid_and_complete() {
-    let out = taylon(&["scan", "--format", "json", &path_arg(fixtures())]);
+    let out = taylon(&[
+        "scan",
+        "--format",
+        "json",
+        &path_arg(fixtures().join("vulnerable/no-eval.py")),
+    ]);
     assert_eq!(out.status.code(), Some(1));
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
     assert_eq!(v["tool"], "taylon");
-    assert_eq!(v["files_scanned"], 2);
+    assert_eq!(v["files_scanned"], 1);
     let findings = v["findings"].as_array().unwrap();
     assert_eq!(findings.len(), 3);
     let first = &findings[0];
@@ -67,7 +72,7 @@ fn json_output_is_valid_and_complete() {
     assert_eq!(first["severity"], "high");
     assert_eq!(first["cwe"], 95);
     assert_eq!(first["start"]["line"], 5);
-    assert_eq!(first["snippet"], "return eval(expr)");
+    assert_eq!(first["snippet"], "return eval(expr)  # expect: py/no-eval");
     assert!(v["errors"].as_array().unwrap().is_empty());
 }
 

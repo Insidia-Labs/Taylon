@@ -1,0 +1,167 @@
+//! Rules written as data: "a call to one of these callees, when these
+//! conditions on its arguments hold".
+
+use super::{FileContext, Rule};
+use crate::enums::{Language, Severity};
+use crate::finding::Finding;
+use crate::lang::syntax::{Call, StrExpr};
+
+/// A condition on a call's arguments. Positional indexes start at 0.
+pub enum Cond {
+    /// Argument `i` exists and is not fixed in the source.
+    ArgDynamic(usize),
+    /// At least one argument is not fixed in the source.
+    AnyArgDynamic,
+    /// Argument `i` is a string assembled at runtime (interpolation,
+    /// concatenation, `%`, `.format`, `String.format`).
+    ArgBuilt(usize),
+    /// Argument `i` is a URL whose host comes from a runtime value:
+    /// `f"https://{host}/x"`, `"http://" + host`.
+    ArgHostDynamic(usize),
+    /// Argument `i` is any string, literal or built (code passed as text).
+    ArgIsString(usize),
+    /// Argument `i` is a string literal whose content satisfies the test.
+    ArgStr(usize, fn(&str) -> bool),
+    /// A named argument has exactly this source text, e.g. `shell` = `True`.
+    Kwarg(&'static str, &'static str),
+    /// Some argument's source text (spaces removed) contains one of these.
+    Mentions(&'static [&'static str]),
+    /// No argument's source text (spaces removed) contains any of these.
+    NotMentions(&'static [&'static str]),
+}
+
+/// Callees plus the conditions (all must hold) that make a call a finding.
+///
+/// Callee patterns: `subprocess.run` matches exactly (after aliases are
+/// resolved), `*.execute` matches any receiver, `*` matches every call.
+/// Constructors are written `new Name`.
+pub struct Sink {
+    pub callees: &'static [&'static str],
+    pub when: &'static [Cond],
+}
+
+pub struct CallRule {
+    pub id: &'static str,
+    pub language: Language,
+    pub severity: Severity,
+    pub cwe: u32,
+    pub message: &'static str,
+    pub sinks: &'static [Sink],
+}
+
+impl Rule for CallRule {
+    fn id(&self) -> &'static str {
+        self.id
+    }
+    fn severity(&self) -> Severity {
+        self.severity
+    }
+    fn cwe(&self) -> Option<u32> {
+        Some(self.cwe)
+    }
+    fn language(&self) -> Language {
+        self.language
+    }
+    fn check(&self, ctx: &FileContext<'_>) -> Vec<Finding> {
+        matching_calls(ctx, self.sinks)
+            .map(|call| ctx.finding(self, call.node, self.message))
+            .collect()
+    }
+}
+
+/// Calls in the file that match any of `sinks`. Shared with hand-written
+/// rules that combine call sinks with other checks.
+pub fn matching_calls<'c, 'a>(
+    ctx: &'c FileContext<'a>,
+    sinks: &'static [Sink],
+) -> impl Iterator<Item = &'c Call<'a>> {
+    ctx.calls()
+        .iter()
+        .filter(move |call| sinks.iter().any(|s| s.matches(call, ctx)))
+}
+
+impl Sink {
+    fn matches(&self, call: &Call<'_>, ctx: &FileContext<'_>) -> bool {
+        self.callees.iter().any(|p| callee_matches(p, &call.callee))
+            && self.when.iter().all(|c| c.holds(call, ctx))
+    }
+}
+
+fn callee_matches(pattern: &str, callee: &str) -> bool {
+    match pattern.strip_prefix('*') {
+        Some("") => true,
+        Some(suffix) => callee.len() > suffix.len() && callee.ends_with(suffix),
+        None => callee == pattern,
+    }
+}
+
+impl Cond {
+    fn holds(&self, call: &Call<'_>, ctx: &FileContext<'_>) -> bool {
+        let arg = |i: usize| call.args.get(i).map(|n| ctx.classify(*n));
+        match self {
+            Cond::ArgDynamic(i) => arg(*i).is_some_and(|a| !a.is_static()),
+            Cond::AnyArgDynamic => call.args.iter().any(|n| !ctx.classify(*n).is_static()),
+            Cond::ArgBuilt(i) => matches!(arg(*i), Some(StrExpr::Built { .. })),
+            Cond::ArgHostDynamic(i) => match arg(*i) {
+                Some(StrExpr::Built { prefix }) => host_is_dynamic(&prefix),
+                _ => false,
+            },
+            Cond::ArgIsString(i) => {
+                matches!(arg(*i), Some(StrExpr::Literal(_) | StrExpr::Built { .. }))
+            }
+            Cond::ArgStr(i, test) => match arg(*i) {
+                Some(StrExpr::Literal(s)) => test(&s),
+                _ => false,
+            },
+            Cond::Kwarg(name, value) => call
+                .kwargs
+                .iter()
+                .any(|(k, v)| k == name && ctx.text(*v) == *value),
+            Cond::Mentions(needles) => mentions(call, ctx, needles),
+            Cond::NotMentions(needles) => !mentions(call, ctx, needles),
+        }
+    }
+}
+
+/// True when the literal text before the first dynamic part is a bare
+/// scheme, so the host is decided at runtime.
+fn host_is_dynamic(prefix: &str) -> bool {
+    prefix
+        .find("://")
+        .is_some_and(|i| prefix[i + 3..].is_empty())
+}
+
+fn mentions(call: &Call<'_>, ctx: &FileContext<'_>, needles: &[&str]) -> bool {
+    let compact = |s: &str| s.split_whitespace().collect::<String>();
+    let haystacks = call.args.iter().map(|n| compact(ctx.text(*n))).chain(
+        call.kwargs
+            .iter()
+            .map(|(k, v)| format!("{k}={}", compact(ctx.text(*v)))),
+    );
+    haystacks
+        .into_iter()
+        .any(|h| needles.iter().any(|n| h.contains(n)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn callee_patterns() {
+        assert!(callee_matches("os.system", "os.system"));
+        assert!(!callee_matches("os.system", "x.os.system"));
+        assert!(callee_matches("*.execute", "cursor.execute"));
+        assert!(!callee_matches("*.execute", ".execute"));
+        assert!(!callee_matches("*.execute", "execute"));
+        assert!(callee_matches("*", "anything"));
+    }
+
+    #[test]
+    fn host_dynamic_only_after_bare_scheme() {
+        assert!(host_is_dynamic("https://"));
+        assert!(!host_is_dynamic("https://api.example.com/"));
+        assert!(!host_is_dynamic(""));
+        assert!(!host_is_dynamic("/static/"));
+    }
+}
