@@ -23,6 +23,8 @@ pub enum Cond {
     ArgHostDynamic(usize),
     /// Argument `i` is a string literal whose content satisfies the test.
     ArgStr(usize, fn(&str) -> bool),
+    /// Argument `i` has exactly this source text, e.g. `false`.
+    ArgText(usize, &'static str),
     /// A named argument has exactly this source text, e.g. `shell` = `True`.
     Kwarg(&'static str, &'static str),
     /// Some argument's source text (spaces removed) contains one of these.
@@ -31,6 +33,12 @@ pub enum Cond {
     Mentions(&'static [&'static str]),
     /// No argument's source text (spaces removed) contains any of these.
     NotMentions(&'static [&'static str]),
+    /// Like `Mentions`, but callback arguments are searched too:
+    /// `csrf(c -> c.disable())`.
+    Contains(&'static [&'static str]),
+    /// The enclosing class (or the whole file, outside any class) contains
+    /// none of these texts. Used for "created but never hardened".
+    ScopeLacks(&'static [&'static str]),
 }
 
 /// Callees plus the conditions (all must hold) that make a call a finding.
@@ -175,12 +183,19 @@ impl Cond {
                 Some(StrExpr::Literal(s)) => test(&s),
                 _ => false,
             },
+            Cond::ArgText(i, value) => call.args.get(*i).is_some_and(|n| ctx.text(*n) == *value),
             Cond::Kwarg(name, value) => call
                 .kwargs
                 .iter()
                 .any(|(k, v)| k == name && ctx.text(*v) == *value),
-            Cond::Mentions(needles) => mentions(call, ctx, needles),
-            Cond::NotMentions(needles) => !mentions(call, ctx, needles),
+            Cond::Mentions(needles) => mentions(call, ctx, needles, false),
+            Cond::NotMentions(needles) => !mentions(call, ctx, needles, false),
+            Cond::Contains(needles) => mentions(call, ctx, needles, true),
+            Cond::ScopeLacks(needles) => {
+                let scope = enclosing_class(call.node).unwrap_or(ctx.tree.root_node());
+                let text = ctx.text(scope);
+                !needles.iter().any(|n| text.contains(n))
+            }
         }
     }
 }
@@ -202,12 +217,28 @@ const FUNCTION_KINDS: &[&str] = &[
     "lambda_expression",
 ];
 
-fn mentions(call: &Call<'_>, ctx: &FileContext<'_>, needles: &[&str]) -> bool {
+fn enclosing_class(node: Node<'_>) -> Option<Node<'_>> {
+    let mut current = node.parent();
+    while let Some(n) = current {
+        if n.kind() == "class_body" {
+            return Some(n);
+        }
+        current = n.parent();
+    }
+    None
+}
+
+fn mentions(
+    call: &Call<'_>,
+    ctx: &FileContext<'_>,
+    needles: &[&str],
+    include_callbacks: bool,
+) -> bool {
     let compact = |s: &str| s.split_whitespace().collect::<String>();
     let haystacks = call
         .args
         .iter()
-        .filter(|n| !FUNCTION_KINDS.contains(&n.kind()))
+        .filter(|n| include_callbacks || !FUNCTION_KINDS.contains(&n.kind()))
         .map(|n| compact(ctx.text(*n)))
         .chain(
             call.kwargs

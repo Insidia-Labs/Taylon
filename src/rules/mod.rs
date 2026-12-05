@@ -2,6 +2,7 @@
 
 pub mod call;
 mod hardcoded;
+mod java;
 mod javascript;
 mod python;
 mod random;
@@ -97,5 +98,6 @@ pub trait Rule: Send + Sync {
 pub fn registry() -> Vec<&'static dyn Rule> {
     let mut rules = python::rules();
     rules.extend(javascript::rules());
+    rules.extend(java::rules());
     rules
 }

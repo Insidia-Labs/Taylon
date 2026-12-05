@@ -32,6 +32,12 @@ pub const JAVASCRIPT: &[Namer] = &[
     ("method_definition", "name"),
 ];
 
+pub const JAVA: &[Namer] = &[
+    ("variable_declarator", "name"),
+    ("assignment_expression", "left"),
+    ("method_declaration", "name"),
+];
+
 pub struct InsecureRandom {
     pub id: &'static str,
     pub language: Language,

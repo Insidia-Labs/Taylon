@@ -27,6 +27,11 @@ pub const JAVASCRIPT: &[Binding] = &[
     ("public_field_definition", "name", "value"),
 ];
 
+pub const JAVA: &[Binding] = &[
+    ("variable_declarator", "name", "value"),
+    ("assignment_expression", "left", "right"),
+];
+
 pub struct HardcodedSecret {
     pub id: &'static str,
     pub language: Language,
