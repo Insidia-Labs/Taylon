@@ -3,7 +3,7 @@
 
 use tree_sitter::Node;
 
-use super::{FileContext, Rule};
+use super::{FileContext, Rule, naming};
 use crate::enums::{Language, Severity};
 use crate::finding::Finding;
 use crate::lang::syntax::StrExpr;
@@ -53,34 +53,45 @@ impl Rule for HardcodedSecret {
     }
 
     fn check(&self, ctx: &FileContext<'_>) -> Vec<Finding> {
+        if ctx.is_test {
+            return Vec::new();
+        }
         let mut out = Vec::new();
         ctx.walk(|node| {
-            let Some((name, value)) = self.binding(ctx, node) else {
+            let Some(secret) = self.binding(ctx, node) else {
                 return;
             };
-            if ctx.is_test || !is_secret_name(&name) || !looks_like_secret(&value) {
+            if !looks_like_secret(&secret.value) {
                 return;
             }
             let finding = ctx.finding(
                 self,
                 node,
-                format!("Hardcoded credential in `{name}`; load it from the environment or a secret store"),
+                format!(
+                    "Hardcoded credential in `{}`; load it from the environment or a secret store",
+                    secret.name
+                ),
             );
-            // Never print the credential itself.
-            let snippet = finding.snippet.replace(&value, "****");
+            let snippet = redact(&finding.snippet, ctx.text(secret.node), &secret.value);
             out.push(Finding { snippet, ..finding });
         });
         out
     }
 }
 
+/// A string literal bound to a credential-like name.
+struct Secret<'t> {
+    name: String,
+    value: String,
+    /// The value expression, as written in the source.
+    node: Node<'t>,
+}
+
 impl HardcodedSecret {
-    /// (name, literal value) if `node` binds a string literal to a name.
-    fn binding(&self, ctx: &FileContext<'_>, node: Node<'_>) -> Option<(String, String)> {
+    /// The binding at `node`, if it binds a string literal to a name that
+    /// reads like a credential. The name is checked first: it is cheaper.
+    fn binding<'t>(&self, ctx: &FileContext<'_>, node: Node<'t>) -> Option<Secret<'t>> {
         let (_, name_field, value_field) = self.bindings.iter().find(|b| b.0 == node.kind())?;
-        let StrExpr::Literal(value) = ctx.classify(node.child_by_field_name(value_field)?) else {
-            return None;
-        };
         let name_node = node.child_by_field_name(name_field)?;
         let name = match ctx.classify(name_node) {
             // `{"client_secret": "..."}`: the key is a string.
@@ -88,12 +99,35 @@ impl HardcodedSecret {
             // `self.token`, `this.apiKey`: keep the last segment.
             _ => ctx.text(name_node).rsplit('.').next()?.to_string(),
         };
-        Some((name, value))
+        if !is_secret_name(&name) {
+            return None;
+        }
+        let value_node = node.child_by_field_name(value_field)?;
+        let StrExpr::Literal(value) = ctx.classify(value_node) else {
+            return None;
+        };
+        Some(Secret {
+            name,
+            value,
+            node: value_node,
+        })
     }
 }
 
-/// Words that mark a credential, matched after lowercasing and dropping
-/// `_` and `-` (so `apiKey`, `API_KEY` and `api-key` all match).
+/// Never print the credential. Replace the value expression as written
+/// (which may be several concatenated literals); if it is not on the
+/// snippet line in one piece, drop the whole line.
+fn redact(snippet: &str, written: &str, value: &str) -> String {
+    if !written.is_empty() && snippet.contains(written) {
+        snippet.replace(written, "\"****\"")
+    } else if snippet.contains(value) {
+        snippet.replace(value, "****")
+    } else {
+        "****".to_string()
+    }
+}
+
+/// Words that mark a credential, matched as whole words of the name.
 const SECRET_WORDS: &[&str] = &[
     "password",
     "passwd",
@@ -102,14 +136,16 @@ const SECRET_WORDS: &[&str] = &[
     "apikey",
     "accesskey",
     "privatekey",
+    "secretkey",
     "token",
     "credential",
 ];
 
-/// Names that hold metadata about a secret rather than the secret.
+/// A last word that marks metadata about a secret rather than the secret.
 const NOT_SECRET_SUFFIXES: &[&str] = &[
     "url", "uri", "path", "file", "dir", "name", "field", "header", "label", "prefix", "type",
     "id", "env", "length", "len", "pattern", "regex", "model", "provider", "mode", "scope",
+    "count", "size", "limit", "ttl", "timeout",
 ];
 
 /// Words that mark a value as a stand-in, not a real credential.
@@ -129,22 +165,22 @@ const PLACEHOLDER_WORDS: &[&str] = &[
 ];
 
 fn is_secret_name(name: &str) -> bool {
-    let norm: String = name
-        .chars()
-        .filter(|c| *c != '_' && *c != '-')
-        .collect::<String>()
-        .to_ascii_lowercase();
-    SECRET_WORDS.iter().any(|w| norm.contains(w))
-        && !NOT_SECRET_SUFFIXES.iter().any(|s| norm.ends_with(s))
+    naming::has_word(name, SECRET_WORDS)
+        && !naming::last_word(name).is_some_and(|w| NOT_SECRET_SUFFIXES.contains(&w.as_str()))
 }
 
-/// Placeholders, labels and env-var names are not credentials.
+/// Placeholders, labels and plain words are not credentials.
 fn looks_like_secret(value: &str) -> bool {
+    if value.starts_with("-----BEGIN") && value.contains("PRIVATE KEY") {
+        return true;
+    }
     let lower = value.to_ascii_lowercase();
     let placeholder = ["<", "${", "{{", "%("].iter().any(|p| value.starts_with(p))
         || PLACEHOLDER_WORDS.iter().any(|w| lower.contains(w));
-    // A value that names a credential ("password") is a label, not a secret.
-    let is_label = SECRET_WORDS.iter().any(|w| lower.contains(w));
+    // A value with a credential word in it as a whole word is a label or an
+    // identifier ("api_key", "inputTokens", "user-change-password");
+    // "password123" and "SuperSecret1!" are not.
+    let is_label = naming::has_word(value, SECRET_WORDS);
     value.len() >= 6
         && !value.contains(char::is_whitespace)
         && !value.contains("://")
@@ -188,6 +224,8 @@ mod tests {
             "username",
             "API_KEY_HEADER",
             "secret_id",
+            "tokenizer",
+            "token_count",
         ] {
             assert!(!is_secret_name(name), "{name}");
         }
@@ -195,7 +233,14 @@ mod tests {
 
     #[test]
     fn secret_values() {
-        for value in ["hunter22!", "k8Jd93LmQp2Zx7v", "a8f5f167f44f4964"] {
+        for value in [
+            "hunter22!",
+            "k8Jd93LmQp2Zx7v",
+            "a8f5f167f44f4964",
+            "password123",
+            "SuperSecret1!",
+            "-----BEGIN PRIVATE KEY-----\\nMIIE",
+        ] {
             assert!(looks_like_secret(value), "{value}");
         }
         for value in [
@@ -209,8 +254,24 @@ mod tests {
             "not-needed",
             "same-origin",
             "sk-test-key123",
+            "api_key",
+            "inputTokens",
+            "userForceChangePassword",
         ] {
             assert!(!looks_like_secret(value), "{value}");
         }
+    }
+
+    #[test]
+    fn redaction_never_keeps_the_value() {
+        assert_eq!(
+            redact(r#"P = "ab" + "cd12""#, r#""ab" + "cd12""#, "abcd12"),
+            r#"P = "****""#
+        );
+        assert_eq!(
+            redact("P = 'x1y2z3'", "'x1y2z3'", "x1y2z3"),
+            r#"P = "****""#
+        );
+        assert_eq!(redact("P = (", "(\n'x1' 'y2')", "x1y2"), "****");
     }
 }

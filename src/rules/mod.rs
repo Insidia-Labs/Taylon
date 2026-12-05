@@ -4,6 +4,7 @@ pub mod call;
 mod hardcoded;
 mod java;
 mod javascript;
+mod naming;
 mod python;
 mod random;
 
@@ -15,6 +16,9 @@ use tree_sitter::{Node, Tree};
 use crate::enums::{Language, Severity};
 use crate::finding::{Finding, Position};
 use crate::lang::syntax::{self, Call, StrExpr};
+
+/// Longest snippet printed for a finding, in characters.
+const MAX_SNIPPET_CHARS: usize = 200;
 
 /// Everything a rule needs to inspect one parsed file.
 pub struct FileContext<'a> {
@@ -73,13 +77,12 @@ impl<'a> FileContext<'a> {
     /// Build a finding for `node` from a rule's metadata.
     pub fn finding(&self, rule: &dyn Rule, node: Node<'_>, message: impl Into<String>) -> Finding {
         let start = node.start_position();
-        let snippet = self
-            .source
-            .lines()
-            .nth(start.row)
-            .unwrap_or("")
-            .trim()
-            .to_string();
+        let line = self.source.lines().nth(start.row).unwrap_or("").trim();
+        let snippet = match line.char_indices().nth(MAX_SNIPPET_CHARS) {
+            // Minified or generated code: keep the report readable.
+            Some((cut, _)) => format!("{}...", &line[..cut]),
+            None => line.to_string(),
+        };
         Finding {
             rule_id: rule.id(),
             severity: rule.severity(),

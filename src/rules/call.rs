@@ -23,6 +23,11 @@ pub enum Cond {
     ArgHostDynamic(usize),
     /// Argument `i` is a string literal whose content satisfies the test.
     ArgStr(usize, fn(&str) -> bool),
+    /// Argument `i` is SQL assembled at runtime: built, and its leading
+    /// literal text starts with an SQL keyword (`"SELECT ... " + id`).
+    ArgSql(usize),
+    /// Argument `i` is missing or not one of these node kinds.
+    ArgNotKind(usize, &'static [&'static str]),
     /// Argument `i` has exactly this source text, e.g. `false`.
     ArgText(usize, &'static str),
     /// A named argument has exactly this source text, e.g. `shell` = `True`.
@@ -47,6 +52,7 @@ pub enum Cond {
 /// Callee patterns: `subprocess.run` matches exactly (after aliases are
 /// resolved), `*.execute` matches any receiver, `requests.*` matches any
 /// member, `*` matches every call. Constructors are written `new Name`.
+/// A pattern starting with `!` excludes callees: `["*.run", "!asyncio.run"]`.
 pub struct Sink {
     pub callees: &'static [&'static str],
     pub when: &'static [Cond],
@@ -131,7 +137,12 @@ pub fn matching_calls<'c, 'a>(
 
 impl Sink {
     fn matches(&self, call: &Call<'_>, ctx: &FileContext<'_>) -> bool {
-        self.callees.iter().any(|p| callee_matches(p, &call.callee))
+        let (excluded, included): (Vec<&str>, Vec<&str>) =
+            self.callees.iter().partition(|p| p.starts_with('!'));
+        included.iter().any(|p| callee_matches(p, &call.callee))
+            && !excluded
+                .iter()
+                .any(|p| callee_matches(&p[1..], &call.callee))
             && self.when.iter().all(|c| c.holds(call, ctx))
     }
 }
@@ -153,6 +164,10 @@ fn callee_matches(pattern: &str, callee: &str) -> bool {
 /// A bare `AES` is ECB in Java's default provider.
 pub fn weak_cipher_name(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
+    // "RSA/ECB/OAEP..." is the standard RSA transform; ECB means nothing there.
+    if n.starts_with("rsa") {
+        return false;
+    }
     n == "aes"
         || n == "bf"
         || n.starts_with("bf-")
@@ -184,6 +199,13 @@ impl Cond {
                 Some(StrExpr::Literal(s)) => test(&s),
                 _ => false,
             },
+            Cond::ArgSql(i) => match arg(*i) {
+                Some(StrExpr::Built { prefix }) => starts_with_sql(&prefix),
+                _ => false,
+            },
+            Cond::ArgNotKind(i, kinds) => {
+                call.args.get(*i).is_none_or(|n| !kinds.contains(&n.kind()))
+            }
             Cond::ArgText(i, value) => call.args.get(*i).is_some_and(|n| ctx.text(*n) == *value),
             Cond::Kwarg(name, value) => call
                 .kwargs
@@ -199,6 +221,22 @@ impl Cond {
             }
         }
     }
+}
+
+/// Statement keywords that open an SQL (or JPQL/HQL) query.
+const SQL_KEYWORDS: &[&str] = &[
+    "SELECT", "INSERT", "UPDATE", "DELETE", "MERGE", "UPSERT", "REPLACE", "WITH", "FROM", "CREATE",
+    "DROP", "ALTER", "TRUNCATE", "GRANT", "SET", "SHOW", "CALL", "EXEC", "EXECUTE", "DECLARE",
+];
+
+fn starts_with_sql(prefix: &str) -> bool {
+    let text = prefix
+        .trim_start_matches(|c: char| c.is_whitespace() || c == '(')
+        .to_ascii_uppercase();
+    SQL_KEYWORDS.iter().any(|k| {
+        text.strip_prefix(k)
+            .is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))
+    })
 }
 
 /// True when the literal text before the first dynamic part is a bare
@@ -271,6 +309,26 @@ mod tests {
         assert!(callee_matches("requests.*", "requests.get"));
         assert!(!callee_matches("requests.*", "requests."));
         assert!(!callee_matches("requests.*", "grequests.get"));
+    }
+
+    #[test]
+    fn sql_keywords_open_a_query() {
+        assert!(starts_with_sql("SELECT * FROM t WHERE id = "));
+        assert!(starts_with_sql("  (select id"));
+        assert!(starts_with_sql("SET statement_timeout = "));
+        assert!(!starts_with_sql("user:"));
+        assert!(!starts_with_sql("settings/"));
+        assert!(!starts_with_sql(""));
+    }
+
+    #[test]
+    fn cipher_names() {
+        assert!(weak_cipher_name("DES/CBC/PKCS5Padding"));
+        assert!(weak_cipher_name("AES/ECB/PKCS5Padding"));
+        assert!(weak_cipher_name("AES"));
+        assert!(weak_cipher_name("aes-128-ecb"));
+        assert!(!weak_cipher_name("RSA/ECB/OAEPWithSHA-256AndMGF1Padding"));
+        assert!(!weak_cipher_name("AES/GCM/NoPadding"));
     }
 
     #[test]

@@ -15,6 +15,7 @@ pub(super) fn rules() -> Vec<&'static dyn Rule> {
         &HARDCODED_SECRET as &dyn Rule,
         &INSECURE_RANDOM,
         &CSRF_EXEMPT,
+        &TLS_VERIFY_DISABLED,
     ]);
     rules
 }
@@ -148,7 +149,7 @@ static CALL_RULES: &[CallRule] = &[
                 "*.read_sql_query",
                 "sqlalchemy.text",
             ],
-            when: &[ArgBuilt(0)],
+            when: &[ArgSql(0)],
         }],
     },
     CallRule {
@@ -239,23 +240,6 @@ static CALL_RULES: &[CallRule] = &[
         ],
     },
     CallRule {
-        id: "py/tls-verify-disabled",
-        language: PY,
-        severity: Severity::High,
-        cwe: 295,
-        message: "TLS certificate verification is disabled; connections can be intercepted",
-        sinks: &[
-            Sink {
-                callees: HTTP_CALLS,
-                when: &[Kwarg("verify", "False")],
-            },
-            Sink {
-                callees: &["ssl._create_unverified_context"],
-                when: &[],
-            },
-        ],
-    },
-    CallRule {
         id: "py/ssrf",
         language: PY,
         severity: Severity::Medium,
@@ -318,7 +302,7 @@ static CALL_RULES: &[CallRule] = &[
         cwe: 489,
         message: "Debug mode exposes an interactive debugger that runs arbitrary code; disable it outside development",
         sinks: &[Sink {
-            callees: &["*.run"],
+            callees: &["*.run", "!asyncio.run", "!trio.run", "!anyio.run"],
             when: &[Kwarg("debug", "True")],
         }],
     },
@@ -367,11 +351,56 @@ static CSRF_EXEMPT: NodeRule = NodeRule {
     severity: Severity::Medium,
     cwe: 352,
     message: "CSRF protection disabled for this view; state-changing requests can be forged",
-    sinks: &[],
+    // `csrf_exempt(view)` in a URL list.
+    sinks: &[Sink {
+        callees: &["django.views.decorators.csrf.csrf_exempt"],
+        when: &[],
+    }],
     nodes: csrf_exempt_decorator,
 };
 
-/// `@csrf_exempt` (Django) and `@csrf.exempt` (Flask-WTF).
+static TLS_VERIFY_DISABLED: NodeRule = NodeRule {
+    id: "py/tls-verify-disabled",
+    language: PY,
+    severity: Severity::High,
+    cwe: 295,
+    message: "TLS certificate verification is disabled; connections can be intercepted",
+    sinks: &[
+        Sink {
+            callees: HTTP_CALLS,
+            when: &[Kwarg("verify", "False")],
+        },
+        Sink {
+            callees: &["ssl._create_unverified_context"],
+            when: &[],
+        },
+    ],
+    nodes: tls_disabled,
+};
+
+/// `session.verify = False`, `ctx.check_hostname = False`, and any use of
+/// `ssl.CERT_NONE` (`ctx.verify_mode = ...`, `cert_reqs=...`).
+fn tls_disabled(ctx: &FileContext<'_>, node: Node<'_>) -> bool {
+    match node.kind() {
+        "assignment" => {
+            let (Some(left), Some(right)) = (
+                node.child_by_field_name("left"),
+                node.child_by_field_name("right"),
+            ) else {
+                return false;
+            };
+            let attr = left.child_by_field_name("attribute").map(|a| ctx.text(a));
+            left.kind() == "attribute"
+                && matches!(attr, Some("verify" | "check_hostname"))
+                && right.kind() == "false"
+        }
+        "attribute" => ctx.text(node).ends_with(".CERT_NONE"),
+        _ => false,
+    }
+}
+
+/// `@csrf_exempt`, `@method_decorator(csrf_exempt, ...)` (Django) and
+/// `@csrf.exempt` (Flask-WTF).
 fn csrf_exempt_decorator(ctx: &FileContext<'_>, node: Node<'_>) -> bool {
     if node.kind() != "decorator" {
         return false;
@@ -380,6 +409,6 @@ fn csrf_exempt_decorator(ctx: &FileContext<'_>, node: Node<'_>) -> bool {
     let Some(expr) = named_children(node).into_iter().next() else {
         return false;
     };
-    let name = ctx.text(expr).split('(').next().unwrap_or("").trim();
-    name.rsplit('.').next() == Some("csrf_exempt") || name.ends_with("csrf.exempt")
+    let text = ctx.text(expr);
+    text.contains("csrf_exempt") || text.contains("csrf.exempt")
 }

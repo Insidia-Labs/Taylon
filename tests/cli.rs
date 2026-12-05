@@ -118,3 +118,39 @@ fn credentials_in_test_files_are_not_reported() {
     assert_eq!(paths.len(), 1, "{paths:?}");
     assert!(paths[0].ends_with("app/settings.py"), "{paths:?}");
 }
+
+#[test]
+fn secret_values_never_appear_in_output() {
+    let dir = std::env::temp_dir().join(format!("taylon-redact-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("settings.py"),
+        "PASSWORD = \"abc\" + \"D3fgh1jkL\"\nTOKEN = \"abc\" \"Q9rStUvWx\"\n",
+    )
+    .unwrap();
+    let out = taylon(&["scan", "--format", "json", &path_arg(dir.clone())]);
+    std::fs::remove_dir_all(&dir).ok();
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(v["findings"].as_array().unwrap().len(), 2, "{stdout}");
+    for part in ["D3fgh1jkL", "Q9rStUvWx"] {
+        assert!(!stdout.contains(part), "secret leaked: {stdout}");
+    }
+}
+
+#[test]
+fn deeply_nested_expressions_do_not_crash_the_scan() {
+    let dir = std::env::temp_dir().join(format!("taylon-deep-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let concat = format!("eval(\"a\"{})\n", " + x".repeat(50_000));
+    let chain = format!("a{}.run()\n", ".b".repeat(50_000));
+    std::fs::write(dir.join("deep.py"), concat + &chain).unwrap();
+    let out = taylon(&["scan", "--format", "json", &path_arg(dir.clone())]);
+    std::fs::remove_dir_all(&dir).ok();
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}

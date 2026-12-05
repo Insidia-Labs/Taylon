@@ -35,6 +35,17 @@ const REQUEST_DATA: &[&str] = &[
     "ctx.request.body",
 ];
 
+/// Request data that can hold objects (`?a[$ne]=1`, JSON bodies), not just
+/// strings: the inputs that can smuggle MongoDB operators.
+const OPERATOR_CARRYING_DATA: &[&str] = &[
+    "req.query",
+    "req.body",
+    "request.query",
+    "request.body",
+    "ctx.query",
+    "ctx.request.body",
+];
+
 /// URL data an attacker controls in the browser.
 const CLIENT_URL_DATA: &[&str] = &[
     "location.search",
@@ -149,7 +160,7 @@ static CALL_RULES: &[CallRule] = &[
                 "*.$queryRawUnsafe",
                 "*.$executeRawUnsafe",
             ],
-            when: &[ArgBuilt(0)],
+            when: &[ArgSql(0)],
         }],
     },
     CallRule {
@@ -169,9 +180,8 @@ static CALL_RULES: &[CallRule] = &[
                 "*.deleteOne",
                 "*.deleteMany",
                 "*.countDocuments",
-                "*.where",
             ],
-            when: &[Mentions(REQUEST_DATA)],
+            when: &[Mentions(OPERATOR_CARRYING_DATA)],
         }],
     },
     CallRule {
@@ -281,10 +291,15 @@ static NODE_RULES: &[NodeRule] = &[
                     "res.send",
                     "res.write",
                     "res.end",
+                    "res.status().send",
+                    "res.status().end",
                     "response.send",
                     "response.write",
+                    "response.status().send",
                 ],
                 when: &[
+                    // An object or array is sent as JSON.
+                    ArgNotKind(0, &["object", "array"]),
                     Mentions(REQUEST_DATA),
                     NotMentions(SANITIZERS),
                     // JSON responses are not parsed as HTML.

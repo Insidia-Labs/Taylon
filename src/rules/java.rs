@@ -119,7 +119,7 @@ static CALL_RULES: &[CallRule] = &[
                 "*.update",
                 "*.batchUpdate",
             ],
-            when: &[ArgBuilt(0)],
+            when: &[ArgSql(0)],
         }],
     },
     CallRule {

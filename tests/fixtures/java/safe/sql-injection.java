@@ -12,4 +12,8 @@ class Users {
     void firstPage(Connection conn) throws SQLException {
         conn.createStatement().executeQuery("SELECT * FROM users LIMIT " + 10);
     }
+
+    void touch(Cache cache, String id) {
+        cache.update("user:" + id);
+    }
 }

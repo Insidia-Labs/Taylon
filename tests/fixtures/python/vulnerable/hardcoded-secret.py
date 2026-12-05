@@ -14,3 +14,5 @@ def connect():
 
 
 SETTINGS = {"client_secret": "a8f5f167f44f4964e6c998dee827110c"}  # expect: py/hardcoded-secret
+ADMIN_PASSWORD = "password123"  # expect: py/hardcoded-secret
+JWT_SECRET = "abc" "D3fgh1jk"  # expect: py/hardcoded-secret

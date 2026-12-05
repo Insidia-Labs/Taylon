@@ -16,3 +16,5 @@ def connect(password=None):
 LOCAL_API_KEY = "not-needed"
 TOOL_NAMES = {"grant_expert_credential": "grant_credential"}
 test_password = "fake-password-123"
+tokenizer = "bert-base-uncased-v2"
+token_count = 4096

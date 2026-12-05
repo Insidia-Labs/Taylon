@@ -8,3 +8,7 @@ def count(cursor):
 
 def record(cursor, ids):
     cursor.executemany("INSERT INTO seen (id) VALUES (?)", [(i,) for i in ids])
+
+
+def enqueue(jobs, job_id):
+    jobs.execute("job:" + job_id)

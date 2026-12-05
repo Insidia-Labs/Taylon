@@ -9,7 +9,7 @@
 use tree_sitter::Node;
 
 use super::call::{Sink, matching_calls};
-use super::{FileContext, Rule};
+use super::{FileContext, Rule, naming};
 use crate::enums::{Language, Severity};
 use crate::finding::Finding;
 
@@ -113,19 +113,13 @@ fn is_boundary(kind: &str) -> bool {
         )
 }
 
-/// Words that mark a value as security-relevant, matched after lowercasing
-/// and dropping `_` and `-`.
+/// Words that mark a value as security-relevant, matched as whole words.
 const SECURITY_WORDS: &[&str] = &[
     "token", "secret", "password", "passwd", "nonce", "salt", "otp", "apikey", "session", "csrf",
 ];
 
 fn is_security_name(name: &str) -> bool {
-    let norm: String = name
-        .chars()
-        .filter(|c| *c != '_' && *c != '-')
-        .collect::<String>()
-        .to_ascii_lowercase();
-    SECURITY_WORDS.iter().any(|w| norm.contains(w))
+    naming::has_word(name, SECURITY_WORDS)
 }
 
 #[cfg(test)]
@@ -143,7 +137,15 @@ mod tests {
         ] {
             assert!(is_security_name(name), "{name}");
         }
-        for name in ["jitter", "delay", "key", "sample", "index"] {
+        for name in [
+            "jitter",
+            "delay",
+            "key",
+            "sample",
+            "index",
+            "footprint",
+            "tokenizer",
+        ] {
             assert!(!is_security_name(name), "{name}");
         }
     }

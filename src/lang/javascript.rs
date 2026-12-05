@@ -4,7 +4,8 @@
 use tree_sitter::Node;
 
 use super::syntax::{
-    Aliases, Call, StrExpr, named_children, operator, plus, resolve, string_parts, text, walk,
+    Aliases, Call, MAX_DEPTH, StrExpr, named_children, operator, plus, resolve, string_parts, text,
+    walk,
 };
 
 const STRING_CONTENT: &[&str] = &["string_fragment", "escape_sequence"];
@@ -28,6 +29,7 @@ fn required(decl: Node<'_>, source: &str, map: &mut Aliases) {
     ) else {
         return;
     };
+    let value = unwrap_promisify(value, source);
     let module = match value.kind() {
         "call_expression" => require_target(value, source),
         // `require('m').member`
@@ -39,6 +41,22 @@ fn required(decl: Node<'_>, source: &str, map: &mut Aliases) {
     };
     if let Some(module) = module {
         bind_pattern(name, &module, source, map);
+    }
+}
+
+/// `util.promisify(x)` and `promisify(x)` -> `x`: the promisified function
+/// runs the same code.
+fn unwrap_promisify<'t>(value: Node<'t>, source: &str) -> Node<'t> {
+    let is_promisify = value.kind() == "call_expression"
+        && value
+            .child_by_field_name("function")
+            .is_some_and(|f| text(f, source).ends_with("promisify"));
+    let first_arg = value
+        .child_by_field_name("arguments")
+        .and_then(|a| named_children(a).first().copied());
+    match first_arg {
+        Some(arg) if is_promisify => arg,
+        _ => value,
     }
 }
 
@@ -195,6 +213,14 @@ pub fn properties<'t>(object: Node<'t>, source: &str) -> Vec<(String, Node<'t>)>
 /// `a.b.c` with the first segment resolved through imports, and
 /// `require('m')` read as `m`.
 pub fn dotted(node: Node<'_>, source: &str, aliases: &Aliases) -> String {
+    dotted_at(node, source, aliases, 0)
+}
+
+fn dotted_at(node: Node<'_>, source: &str, aliases: &Aliases, depth: usize) -> String {
+    if depth > MAX_DEPTH {
+        return "?".into();
+    }
+    let recurse = |n: Node<'_>| dotted_at(n, source, aliases, depth + 1);
     match node.kind() {
         "identifier" => resolve(text(node, source), aliases),
         "this" => "this".into(),
@@ -202,19 +228,19 @@ pub fn dotted(node: Node<'_>, source: &str, aliases: &Aliases) -> String {
             node.child_by_field_name("object"),
             node.child_by_field_name("property"),
         ) {
-            (Some(o), Some(p)) => format!("{}.{}", dotted(o, source, aliases), text(p, source)),
+            (Some(o), Some(p)) => format!("{}.{}", recurse(o), text(p, source)),
             _ => "?".into(),
         },
         "call_expression" => match require_target(node, source) {
             Some(module) => module,
             None => match node.child_by_field_name("function") {
-                Some(f) => format!("{}()", dotted(f, source, aliases)),
+                Some(f) => format!("{}()", recurse(f)),
                 None => "?".into(),
             },
         },
         "parenthesized_expression" | "await_expression" | "non_null_expression" => {
             match named_children(node).first() {
-                Some(inner) => dotted(*inner, source, aliases),
+                Some(inner) => recurse(*inner),
                 None => "?".into(),
             }
         }
@@ -223,12 +249,25 @@ pub fn dotted(node: Node<'_>, source: &str, aliases: &Aliases) -> String {
 }
 
 pub fn classify(node: Node<'_>, source: &str) -> StrExpr {
+    classify_at(node, source, 0)
+}
+
+fn classify_at(node: Node<'_>, source: &str, depth: usize) -> StrExpr {
+    if depth > MAX_DEPTH {
+        return StrExpr::Other;
+    }
+    let recurse = |n: Node<'_>| classify_at(n, source, depth + 1);
     match node.kind() {
         "string" => string_parts(node, source, STRING_CONTENT, ""),
         "template_string" => string_parts(node, source, STRING_CONTENT, "template_substitution"),
-        "binary_expression" if operator(node, source) == "+" => plus(node, |n| classify(n, source)),
-        "parenthesized_expression" => match named_children(node).first() {
-            Some(inner) => classify(*inner, source),
+        "binary_expression" if operator(node, source) == "+" => plus(node, recurse),
+        // Parentheses and TypeScript wrappers (`x as T`, `x!`,
+        // `x satisfies T`) keep the value of the inner expression.
+        "parenthesized_expression"
+        | "as_expression"
+        | "non_null_expression"
+        | "satisfies_expression" => match named_children(node).first() {
+            Some(inner) => recurse(*inner),
             None => StrExpr::Other,
         },
         "number" | "true" | "false" | "null" | "undefined" => StrExpr::Constant,

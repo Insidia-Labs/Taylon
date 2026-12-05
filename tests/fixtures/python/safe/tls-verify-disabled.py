@@ -13,3 +13,8 @@ def pinned(url):
 
 def context():
     return ssl.create_default_context()
+
+
+def configure(session, ctx):
+    session.verify = True
+    ctx.verify_mode = ssl.CERT_REQUIRED

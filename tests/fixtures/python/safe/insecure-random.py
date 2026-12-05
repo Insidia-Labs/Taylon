@@ -8,3 +8,4 @@ def make_reset_token():
 
 delay = random.uniform(0.5, 1.5)
 sample = random.sample(range(100), 10)
+footprint = random.random()

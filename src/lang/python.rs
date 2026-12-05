@@ -3,7 +3,8 @@
 use tree_sitter::Node;
 
 use super::syntax::{
-    Aliases, Call, StrExpr, named_children, operator, plus, resolve, string_parts, text, walk,
+    Aliases, Call, MAX_DEPTH, StrExpr, named_children, operator, plus, resolve, string_parts, text,
+    walk,
 };
 
 /// `import a.b as x` and `from a import b as x`.
@@ -93,17 +94,25 @@ fn split_arguments<'t>(list: Node<'t>, source: &str) -> Arguments<'t> {
 
 /// `a.b.c` with the first segment resolved through imports.
 fn dotted(node: Node<'_>, source: &str, aliases: &Aliases) -> String {
+    dotted_at(node, source, aliases, 0)
+}
+
+fn dotted_at(node: Node<'_>, source: &str, aliases: &Aliases, depth: usize) -> String {
+    if depth > MAX_DEPTH {
+        return "?".into();
+    }
+    let recurse = |n: Node<'_>| dotted_at(n, source, aliases, depth + 1);
     match node.kind() {
         "identifier" => resolve(text(node, source), aliases),
         "attribute" => match (
             node.child_by_field_name("object"),
             node.child_by_field_name("attribute"),
         ) {
-            (Some(o), Some(a)) => format!("{}.{}", dotted(o, source, aliases), text(a, source)),
+            (Some(o), Some(a)) => format!("{}.{}", recurse(o), text(a, source)),
             _ => "?".into(),
         },
         "call" => match node.child_by_field_name("function") {
-            Some(f) => format!("{}()", dotted(f, source, aliases)),
+            Some(f) => format!("{}()", recurse(f)),
             None => "?".into(),
         },
         _ => "?".into(),
@@ -111,7 +120,14 @@ fn dotted(node: Node<'_>, source: &str, aliases: &Aliases) -> String {
 }
 
 pub fn classify(node: Node<'_>, source: &str) -> StrExpr {
-    let recurse = |n: Node<'_>| classify(n, source);
+    classify_at(node, source, 0)
+}
+
+fn classify_at(node: Node<'_>, source: &str, depth: usize) -> StrExpr {
+    if depth > MAX_DEPTH {
+        return StrExpr::Other;
+    }
+    let recurse = |n: Node<'_>| classify_at(n, source, depth + 1);
     match node.kind() {
         "string" => string_parts(
             node,
@@ -126,10 +142,10 @@ pub fn classify(node: Node<'_>, source: &str) -> StrExpr {
             .unwrap_or(StrExpr::Other),
         "binary_operator" => match operator(node, source) {
             "+" => plus(node, recurse),
-            "%" => percent(node, source),
+            "%" => percent(node, source, depth),
             _ => StrExpr::Other,
         },
-        "call" => format_call(node, source),
+        "call" => format_call(node, source, depth),
         "parenthesized_expression" => match named_children(node).first() {
             Some(inner) => recurse(*inner),
             None => StrExpr::Other,
@@ -140,22 +156,24 @@ pub fn classify(node: Node<'_>, source: &str) -> StrExpr {
 }
 
 /// `"..%s.." % value`
-fn percent(node: Node<'_>, source: &str) -> StrExpr {
+fn percent(node: Node<'_>, source: &str, depth: usize) -> StrExpr {
     let (Some(l), Some(r)) = (
         node.child_by_field_name("left"),
         node.child_by_field_name("right"),
     ) else {
         return StrExpr::Other;
     };
-    match classify(l, source) {
-        StrExpr::Literal(t) if !classify(r, source).is_static() => StrExpr::formatted(&t, '%'),
+    match classify_at(l, source, depth + 1) {
+        StrExpr::Literal(t) if !classify_at(r, source, depth + 1).is_static() => {
+            StrExpr::formatted(&t, '%')
+        }
         lit @ StrExpr::Literal(_) => lit,
         _ => StrExpr::Other,
     }
 }
 
 /// `"..{}..".format(value)`
-fn format_call(node: Node<'_>, source: &str) -> StrExpr {
+fn format_call(node: Node<'_>, source: &str, depth: usize) -> StrExpr {
     let Some(func) = node.child_by_field_name("function") else {
         return StrExpr::Other;
     };
@@ -168,7 +186,7 @@ fn format_call(node: Node<'_>, source: &str) -> StrExpr {
     }
     match func
         .child_by_field_name("object")
-        .map(|o| classify(o, source))
+        .map(|o| classify_at(o, source, depth + 1))
     {
         Some(StrExpr::Literal(t)) => StrExpr::formatted(&t, '{'),
         _ => StrExpr::Other,

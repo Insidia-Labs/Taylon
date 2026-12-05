@@ -5,3 +5,7 @@ export async function byName(db: any, name: string) {
 export async function tagged(prisma: any, id: string) {
   return prisma.$queryRaw`SELECT * FROM users WHERE id = ${id}`;
 }
+
+export async function cached(cache: any, id: string) {
+  return cache.query("user:" + id);
+}

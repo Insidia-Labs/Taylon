@@ -18,3 +18,9 @@ def context():
 
 def session_post(session, url, body):
     return session.post(url, json=body, verify=False)  # expect: py/tls-verify-disabled
+
+
+def configure(session, ctx):
+    session.verify = False  # expect: py/tls-verify-disabled
+    ctx.check_hostname = False  # expect: py/tls-verify-disabled
+    ctx.verify_mode = ssl.CERT_NONE  # expect: py/tls-verify-disabled

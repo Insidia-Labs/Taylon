@@ -12,3 +12,10 @@ function archive(dir) {
 function run(cmd) {
   return spawn(cmd, { shell: true }); // expect: js/command-injection
 }
+
+const util = require("util");
+const execAsync = util.promisify(require("child_process").exec);
+
+function list(dir) {
+  return execAsync("ls " + dir); // expect: js/command-injection
+}

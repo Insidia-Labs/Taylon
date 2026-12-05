@@ -7,3 +7,8 @@ app.post("/login", async (req, res) => {
 app.get("/items/:id", (req, res) => {
   res.json(items.find((item) => item.id === req.params.id));
 });
+
+app.get("/users/:id", async (req, res) => {
+  res.json(await User.findOne({ _id: req.params.id }));
+  res.json(await knex("users").where("id", req.body.id));
+});

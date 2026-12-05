@@ -7,6 +7,11 @@ use std::collections::HashMap;
 
 use tree_sitter::Node;
 
+/// How deep the recursive helpers (dotted names, string classification)
+/// go before giving up. Generated code can nest tens of thousands of
+/// levels; unbounded recursion would overflow a worker thread's stack.
+pub const MAX_DEPTH: usize = 64;
+
 /// Local name -> fully qualified name, from imports and `require` calls.
 /// For example `sp -> subprocess` or `exec -> child_process.exec`.
 pub type Aliases = HashMap<String, String>;
