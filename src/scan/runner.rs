@@ -24,7 +24,7 @@ pub struct ScanResult {
 
 /// Scan `root` with `rules`. Returns `Err` only when the scan cannot start;
 /// per-file problems are collected in `ScanResult::errors`.
-pub fn scan(root: &Path, rules: &[Box<dyn Rule>], max_bytes: u64) -> Result<ScanResult, String> {
+pub fn scan(root: &Path, rules: &[&dyn Rule], max_bytes: u64) -> Result<ScanResult, String> {
     if !root.exists() {
         return Err(format!("path does not exist: {}", root.display()));
     }
@@ -39,14 +39,12 @@ pub fn scan(root: &Path, rules: &[Box<dyn Rule>], max_bytes: u64) -> Result<Scan
             };
             let source = std::fs::read_to_string(&file.path).map_err(|e| err(e.to_string()))?;
             let tree = parse(file.language, &source).map_err(err)?;
-            let ctx = FileContext {
-                path: &file.path,
-                source: &source,
-                tree: &tree,
-            };
+            let ctx =
+                FileContext::new(&file.path, file.language, &source, &tree).with_test(file.is_test);
+            let family = file.language.family();
             Ok(rules
                 .iter()
-                .filter(|r| r.language() == file.language)
+                .filter(|r| r.language() == family)
                 .flat_map(|r| r.check(&ctx))
                 .collect())
         })

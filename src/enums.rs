@@ -7,7 +7,7 @@ use clap::ValueEnum;
 use serde::Serialize;
 
 /// How serious a finding is. Ordered from least to most severe.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Severity {
     Low,
@@ -17,10 +17,17 @@ pub enum Severity {
 }
 
 /// Source languages Taylon can parse.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+///
+/// `TypeScript` and `Tsx` need their own grammars, but share the
+/// `JavaScript` rules: see `Language::family`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Language {
     Python,
+    JavaScript,
+    TypeScript,
+    Tsx,
+    Java,
 }
 
 /// Report output format.
