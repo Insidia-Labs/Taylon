@@ -3,12 +3,16 @@
 //! Package-level callees are written with their full import path
 //! (`os/exec.Command`): see `lang::go`.
 
-use super::Rule;
-use super::call::{CallRule, Cond::*, Sink, is_shell};
+use tree_sitter::Node;
+
+use super::call::{CallRule, Cond::*, NodeRule, Sink, is_shell};
+use super::{FileContext, Rule};
 use crate::enums::{Language, Severity};
 
 pub(super) fn rules() -> Vec<&'static dyn Rule> {
-    CALL_RULES.iter().map(|r| r as &dyn Rule).collect()
+    let mut rules: Vec<&'static dyn Rule> = CALL_RULES.iter().map(|r| r as &dyn Rule).collect();
+    rules.extend([&TLS_VERIFY_DISABLED as &dyn Rule, &COOKIE_INSECURE]);
+    rules
 }
 
 const GO: Language = Language::Go;
@@ -213,3 +217,73 @@ static CALL_RULES: &[CallRule] = &[
         }],
     },
 ];
+
+static TLS_VERIFY_DISABLED: NodeRule = NodeRule {
+    id: "go/tls-verify-disabled",
+    language: GO,
+    severity: Severity::High,
+    cwe: 295,
+    message: "TLS certificate verification is disabled; connections can be intercepted",
+    sinks: &[],
+    nodes: skips_tls_verify,
+};
+
+/// `tls.Config{InsecureSkipVerify: true}` and `cfg.InsecureSkipVerify = true`.
+fn skips_tls_verify(ctx: &FileContext<'_>, node: Node<'_>) -> bool {
+    sets_field(ctx, node, "InsecureSkipVerify", "true")
+}
+
+static COOKIE_INSECURE: NodeRule = NodeRule {
+    id: "go/cookie-insecure",
+    language: GO,
+    severity: Severity::Low,
+    cwe: 614,
+    message: "Cookie sent without the Secure or HttpOnly flag",
+    sinks: &[],
+    nodes: insecure_cookie_flag,
+};
+
+/// `http.Cookie{Secure: false}` or `cookie.HttpOnly = false`.
+fn insecure_cookie_flag(ctx: &FileContext<'_>, node: Node<'_>) -> bool {
+    let flag_off = ["Secure", "HttpOnly"]
+        .iter()
+        .any(|f| sets_field(ctx, node, f, "false"));
+    flag_off && (node.kind() == "assignment_statement" || in_literal_of_type(ctx, node, "Cookie"))
+}
+
+/// A keyed element `field: value` in a composite literal, or an
+/// assignment `x.field = value`.
+fn sets_field(ctx: &FileContext<'_>, node: Node<'_>, field: &str, value: &str) -> bool {
+    let (key, val) = match node.kind() {
+        "keyed_element" => (
+            node.child_by_field_name("key"),
+            node.child_by_field_name("value"),
+        ),
+        "assignment_statement" => (
+            node.child_by_field_name("left"),
+            node.child_by_field_name("right"),
+        ),
+        _ => return false,
+    };
+    let (Some(key), Some(val)) = (key, val) else {
+        return false;
+    };
+    let key = ctx.text(key);
+    let key_matches = match node.kind() {
+        "keyed_element" => key == field,
+        _ => key.rsplit('.').next() == Some(field) && key.contains('.'),
+    };
+    key_matches && ctx.text(val) == value
+}
+
+/// True when `element` sits directly in a composite literal whose type
+/// name ends with `type_name` (`http.Cookie`, `&http.Cookie`).
+fn in_literal_of_type(ctx: &FileContext<'_>, element: Node<'_>, type_name: &str) -> bool {
+    element
+        .parent()
+        .filter(|p| p.kind() == "literal_value")
+        .and_then(|p| p.parent())
+        .filter(|p| p.kind() == "composite_literal")
+        .and_then(|p| p.child_by_field_name("type"))
+        .is_some_and(|t| ctx.text(t).ends_with(type_name))
+}
