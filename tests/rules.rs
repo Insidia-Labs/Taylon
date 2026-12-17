@@ -16,7 +16,12 @@ use taylon::rules::registry;
 use taylon::scan::{DEFAULT_MAX_FILE_BYTES, scan};
 
 /// Rule id prefix -> fixture directory.
-const LANGUAGES: &[(&str, &str)] = &[("py", "python"), ("js", "javascript"), ("java", "java")];
+const LANGUAGES: &[(&str, &str)] = &[
+    ("py", "python"),
+    ("js", "javascript"),
+    ("java", "java"),
+    ("go", "go"),
+];
 
 type Hits = BTreeSet<(usize, String)>;
 

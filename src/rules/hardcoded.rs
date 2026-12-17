@@ -32,6 +32,14 @@ pub const JAVA: &[Binding] = &[
     ("assignment_expression", "left", "right"),
 ];
 
+pub const GO: &[Binding] = &[
+    ("const_spec", "name", "value"),
+    ("var_spec", "name", "value"),
+    ("short_var_declaration", "left", "right"),
+    ("assignment_statement", "left", "right"),
+    ("keyed_element", "key", "value"),
+];
+
 pub struct HardcodedSecret {
     pub id: &'static str,
     pub language: Language,

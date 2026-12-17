@@ -176,6 +176,15 @@ pub fn weak_cipher_name(name: &str) -> bool {
             .any(|w| n.contains(w))
 }
 
+/// A shell program, by path or name: `/bin/sh`, `bash`, `cmd.exe`.
+pub fn is_shell(program: &str) -> bool {
+    let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "sh" | "bash" | "zsh" | "ksh" | "dash" | "cmd" | "cmd.exe" | "powershell" | "pwsh"
+    )
+}
+
 /// MD5, SHA-1 and older digests, by algorithm name (any case).
 pub fn weak_hash_name(name: &str) -> bool {
     matches!(
@@ -252,6 +261,7 @@ const FUNCTION_KINDS: &[&str] = &[
     "arrow_function",
     "function_expression",
     "function",
+    "func_literal",
     "lambda",
     "lambda_expression",
 ];

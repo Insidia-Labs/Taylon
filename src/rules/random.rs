@@ -38,6 +38,16 @@ pub const JAVA: &[Namer] = &[
     ("method_declaration", "name"),
 ];
 
+pub const GO: &[Namer] = &[
+    ("const_spec", "name"),
+    ("var_spec", "name"),
+    ("short_var_declaration", "left"),
+    ("assignment_statement", "left"),
+    ("keyed_element", "key"),
+    ("function_declaration", "name"),
+    ("method_declaration", "name"),
+];
+
 pub struct InsecureRandom {
     pub id: &'static str,
     pub language: Language,

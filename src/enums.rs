@@ -28,6 +28,7 @@ pub enum Language {
     TypeScript,
     Tsx,
     Java,
+    Go,
 }
 
 /// Report output format.

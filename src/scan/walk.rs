@@ -68,7 +68,7 @@ const TEST_DIRS: &[&str] = &[
 
 /// True for test code: files in a test directory, or named like a test in
 /// any supported language (`test_x.py`, `x_test.py`, `conftest.py`,
-/// `x.test.ts`, `x.spec.js`, `XTest.java`, `XIT.java`).
+/// `x.test.ts`, `x.spec.js`, `XTest.java`, `XIT.java`, `x_test.go`).
 pub fn is_test_path(rel: &Path) -> bool {
     let parts: Vec<&str> = rel.iter().filter_map(|c| c.to_str()).collect();
     let Some((file, dirs)) = parts.split_last() else {
@@ -83,7 +83,8 @@ pub fn is_test_path(rel: &Path) -> bool {
     let java = ["Test.java", "Tests.java", "IT.java"]
         .iter()
         .any(|s| file.ends_with(s));
-    python || js || java
+    let go = file.ends_with("_test.go");
+    python || js || java || go
 }
 
 #[cfg(test)]
@@ -102,6 +103,7 @@ mod tests {
             "src/__tests__/app.js",
             "src/test/java/com/x/AppTest.java",
             "src/main/java/com/x/AppIT.java",
+            "pkg/auth/token_test.go",
         ] {
             assert!(is_test_path(Path::new(p)), "{p}");
         }
@@ -114,6 +116,7 @@ mod tests {
             "app/testing_utils_extra.py",
             "src/contest.ts",
             "src/main/java/com/x/Attest.java",
+            "pkg/auth/contest.go",
             "latest/app.js",
         ] {
             assert!(!is_test_path(Path::new(p)), "{p}");
