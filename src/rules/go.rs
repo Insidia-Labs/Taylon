@@ -6,12 +6,19 @@
 use tree_sitter::Node;
 
 use super::call::{CallRule, Cond::*, NodeRule, Sink, is_shell};
+use super::hardcoded::{self, HardcodedSecret};
+use super::random::{self, InsecureRandom};
 use super::{FileContext, Rule};
 use crate::enums::{Language, Severity};
 
 pub(super) fn rules() -> Vec<&'static dyn Rule> {
     let mut rules: Vec<&'static dyn Rule> = CALL_RULES.iter().map(|r| r as &dyn Rule).collect();
-    rules.extend([&TLS_VERIFY_DISABLED as &dyn Rule, &COOKIE_INSECURE]);
+    rules.extend([
+        &HARDCODED_SECRET as &dyn Rule,
+        &INSECURE_RANDOM,
+        &TLS_VERIFY_DISABLED,
+        &COOKIE_INSECURE,
+    ]);
     rules
 }
 
@@ -38,6 +45,22 @@ const REQUEST_DATA: &[&str] = &[
 
 /// Calls that escape a value for HTML.
 const HTML_ENCODERS: &[&str] = &["html.EscapeString", "HTMLEscape", "sanitize", "Sanitize"];
+
+static HARDCODED_SECRET: HardcodedSecret = HardcodedSecret {
+    id: "go/hardcoded-secret",
+    language: GO,
+    bindings: hardcoded::GO,
+};
+
+static INSECURE_RANDOM: InsecureRandom = InsecureRandom {
+    id: "go/insecure-random",
+    language: GO,
+    sinks: &[Sink {
+        callees: &["math/rand.*", "math/rand/v2.*"],
+        when: &[],
+    }],
+    namers: random::GO,
+};
 
 static CALL_RULES: &[CallRule] = &[
     CallRule {
