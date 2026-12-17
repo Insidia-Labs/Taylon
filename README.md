@@ -2,7 +2,7 @@
 
 A lean static security scanner for source code, written in Rust.
 
-> Status: early development (milestone M2). `taylon scan` runs 48 AST rules for Python, JavaScript/TypeScript and Java. Taint tracking, SARIF, config and baselines come next.
+> Status: early development (milestone M2). `taylon scan` runs 60 AST rules for Python, JavaScript/TypeScript, Java and Go. Taint tracking, SARIF, config and baselines come next.
 
 ## Scope
 
@@ -14,7 +14,7 @@ Taylon does one job: scan a repository and report security issues in a form CI c
 - **Output**: terminal, JSON, SARIF
 - **CI support**: `.taylon.yml` config, inline suppressions, baseline file, diff mode, exit codes
 
-Languages scanned: Python, JavaScript/TypeScript (`.js .jsx .mjs .cjs .ts .tsx`) and Java. Go is next.
+Languages scanned: Python, JavaScript/TypeScript (`.js .jsx .mjs .cjs .ts .tsx`), Java and Go.
 
 Out of scope: hosted services, a TUI, Semgrep rule compatibility, external tool bridges.
 
@@ -27,27 +27,27 @@ taylon scan --format json src/      # JSON for tools
 
 ## Rules
 
-| Issue | Python | JavaScript / TypeScript | Java |
-|-------|--------|-------------------------|------|
-| Code execution | `py/no-eval`, `py/no-exec` | `js/no-eval`, `js/vm-code-exec` | `java/script-injection` |
-| OS command injection | `py/os-command`, `py/subprocess-shell` | `js/command-injection` | `java/command-injection` |
-| SQL / NoSQL injection | `py/sql-injection` | `js/sql-injection`, `js/nosql-injection` | `java/sql-injection` |
-| Unsafe deserialization | `py/unsafe-deserialization` | `js/unsafe-deserialization` | `java/unsafe-deserialization` |
-| XML external entities | | | `java/xxe` |
-| Weak hash | `py/weak-hash` | `js/weak-hash` | `java/weak-hash` |
-| Weak cipher / ECB | `py/weak-cipher` | `js/weak-cipher` | `java/weak-cipher` |
-| TLS verification disabled | `py/tls-verify-disabled` | `js/tls-verify-disabled` | `java/tls-verify-disabled` |
-| SSRF | `py/ssrf` | `js/ssrf` | `java/ssrf` |
-| Path traversal | `py/path-traversal` | `js/path-traversal` | `java/path-traversal` |
-| XSS | `py/xss` | `js/xss` | `java/xss` |
-| Open redirect | | `js/open-redirect` | |
-| CSRF protection off | `py/csrf-exempt` | | `java/csrf-disabled` |
-| Hardcoded credentials | `py/hardcoded-secret` | `js/hardcoded-secret` | `java/hardcoded-secret` |
-| Predictable randomness | `py/insecure-random` | `js/insecure-random` | `java/insecure-random` |
-| JWT signature not checked | `py/jwt-no-verify` | | |
-| Debug mode on | `py/flask-debug` | | |
-| Race-prone temp file | `py/tempfile-mktemp` | | |
-| Insecure cookie flags | | | `java/cookie-insecure` |
+| Issue | Python | JavaScript / TypeScript | Java | Go |
+|-------|--------|-------------------------|------|----|
+| Code execution | `py/no-eval`, `py/no-exec` | `js/no-eval`, `js/vm-code-exec` | `java/script-injection` | |
+| OS command injection | `py/os-command`, `py/subprocess-shell` | `js/command-injection` | `java/command-injection` | `go/command-injection` |
+| SQL / NoSQL injection | `py/sql-injection` | `js/sql-injection`, `js/nosql-injection` | `java/sql-injection` | `go/sql-injection` |
+| Unsafe deserialization | `py/unsafe-deserialization` | `js/unsafe-deserialization` | `java/unsafe-deserialization` | |
+| XML external entities | | | `java/xxe` | |
+| Weak hash | `py/weak-hash` | `js/weak-hash` | `java/weak-hash` | `go/weak-hash` |
+| Weak cipher / ECB | `py/weak-cipher` | `js/weak-cipher` | `java/weak-cipher` | `go/weak-cipher` |
+| TLS verification disabled | `py/tls-verify-disabled` | `js/tls-verify-disabled` | `java/tls-verify-disabled` | `go/tls-verify-disabled` |
+| SSRF | `py/ssrf` | `js/ssrf` | `java/ssrf` | `go/ssrf` |
+| Path traversal | `py/path-traversal` | `js/path-traversal` | `java/path-traversal` | `go/path-traversal` |
+| XSS | `py/xss` | `js/xss` | `java/xss` | `go/xss` |
+| Open redirect | | `js/open-redirect` | | `go/open-redirect` |
+| CSRF protection off | `py/csrf-exempt` | | `java/csrf-disabled` | |
+| Hardcoded credentials | `py/hardcoded-secret` | `js/hardcoded-secret` | `java/hardcoded-secret` | `go/hardcoded-secret` |
+| Predictable randomness | `py/insecure-random` | `js/insecure-random` | `java/insecure-random` | `go/insecure-random` |
+| JWT signature not checked | `py/jwt-no-verify` | | | |
+| Debug mode on | `py/flask-debug` | | | |
+| Race-prone temp file | `py/tempfile-mktemp` | | | |
+| Insecure cookie flags | | | `java/cookie-insecure` | `go/cookie-insecure` |
 
 Until the taint engine lands (M3), injection rules match syntax only: a
 string built by interpolation or concatenation reaching a sink, or request
