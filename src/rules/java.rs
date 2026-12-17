@@ -2,7 +2,7 @@
 
 use tree_sitter::Node;
 
-use super::call::{CallRule, Cond::*, NodeRule, Sink, weak_cipher_name, weak_hash_name};
+use super::call::{CallRule, Cond::*, NodeRule, Sink, is_shell, weak_cipher_name, weak_hash_name};
 use super::hardcoded::{self, HardcodedSecret};
 use super::random::{self, InsecureRandom};
 use super::{FileContext, Rule};
@@ -45,14 +45,6 @@ const XXE_HARDENING: &[&str] = &[
     "IS_SUPPORTING_EXTERNAL_ENTITIES",
     "setExpandEntityReferences(false)",
 ];
-
-fn is_shell(program: &str) -> bool {
-    let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
-    matches!(
-        name.to_ascii_lowercase().as_str(),
-        "sh" | "bash" | "zsh" | "ksh" | "dash" | "cmd" | "cmd.exe" | "powershell" | "pwsh"
-    )
-}
 
 static HARDCODED_SECRET: HardcodedSecret = HardcodedSecret {
     id: "java/hardcoded-secret",
