@@ -261,6 +261,7 @@ const FUNCTION_KINDS: &[&str] = &[
     "arrow_function",
     "function_expression",
     "function",
+    "func_literal",
     "lambda",
     "lambda_expression",
 ];

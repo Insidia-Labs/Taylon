@@ -1,5 +1,6 @@
 //! Languages Taylon can parse, and their syntax adapters.
 
+mod go;
 mod java;
 pub(crate) mod javascript;
 mod python;
@@ -21,6 +22,7 @@ impl Language {
             "ts" | "mts" | "cts" => Some(Language::TypeScript),
             "tsx" => Some(Language::Tsx),
             "java" => Some(Language::Java),
+            "go" => Some(Language::Go),
             _ => None,
         }
     }
@@ -32,6 +34,7 @@ impl Language {
             Language::TypeScript => tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
             Language::Tsx => tree_sitter_typescript::LANGUAGE_TSX.into(),
             Language::Java => tree_sitter_java::LANGUAGE.into(),
+            Language::Go => tree_sitter_go::LANGUAGE.into(),
         }
     }
 
@@ -48,6 +51,7 @@ impl Language {
         match self.family() {
             Language::Python => python::aliases(root, source),
             Language::JavaScript => javascript::aliases(root, source),
+            Language::Go => go::aliases(root, source),
             _ => Aliases::new(),
         }
     }
@@ -59,6 +63,7 @@ impl Language {
             let call = match self.family() {
                 Language::Python => python::call(node, source, aliases),
                 Language::JavaScript => javascript::call(node, source, aliases),
+                Language::Go => go::call(node, source, aliases),
                 _ => java::call(node, source),
             };
             out.extend(call);
@@ -71,6 +76,7 @@ impl Language {
         match self.family() {
             Language::Python => python::classify(node, source),
             Language::JavaScript => javascript::classify(node, source),
+            Language::Go => go::classify(node, source),
             _ => java::classify(node, source),
         }
     }

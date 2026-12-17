@@ -142,6 +142,8 @@ const STRING_CONTENT_LEAVES: &[&str] = &[
     "string_fragment",
     "multiline_string_fragment",
     "escape_sequence",
+    "interpreted_string_literal_content",
+    "raw_string_literal_content",
 ];
 
 /// The code of `node` with whitespace, comments and the contents of string
