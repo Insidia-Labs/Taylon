@@ -1,6 +1,7 @@
 //! Rule trait and registry.
 
 pub mod call;
+mod go;
 mod hardcoded;
 mod java;
 mod javascript;
@@ -111,5 +112,6 @@ pub fn registry() -> Vec<&'static dyn Rule> {
     let mut rules = python::rules();
     rules.extend(javascript::rules());
     rules.extend(java::rules());
+    rules.extend(go::rules());
     rules
 }
